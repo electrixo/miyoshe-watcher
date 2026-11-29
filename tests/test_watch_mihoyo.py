@@ -95,6 +95,22 @@ class WantedTests(unittest.TestCase):
     def test_news_with_keyword_wanted(self):
         self.assertTrue(w.wanted(self.items["3002"]))
 
+    def test_welfare_signal_keywords_are_wanted(self):
+        # 这些真实帖以前不含老关键词→被静默登记、永远不推
+        for title in ("限定5星角色登录即领", "参与获得缤纷惊喜礼盒代币",
+                      "3.3版本「商城」上新说明", "3.3版本限时频段（下期）",
+                      "开服福利免费领取", "预约公测送补偿", "充值返利活动"):
+            item = {"title": title, "summary": "", "type_id": 1}
+            self.assertTrue(w.wanted(item), title)
+
+    def test_version_and_gacha_and_ban_still_filtered(self):
+        # 用户明确不要的三类仍须过滤：版本更新说明 / 祈愿概率UP / 账号封禁公示
+        for title in ("4.7版本更新说明", "4.7版本游戏优化及已知问题说明",
+                      "「炎天铸名」祈愿：集录祈愿开启", "神铸赋形武器概率UP！",
+                      "【2026年11月16日】账号封禁公示", "列车信箱意见反馈集中帖"):
+            item = {"title": title, "summary": "", "type_id": 1}
+            self.assertFalse(w.wanted(item), title)
+
 
 def router(url):
     query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
