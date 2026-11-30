@@ -4,6 +4,7 @@ import gzip
 import json
 import os
 import tempfile
+import time
 import unittest
 import urllib.parse
 import zlib
@@ -26,11 +27,11 @@ def deflate(raw):
     return c.compress(raw) + c.flush()
 
 
-def item(pid, typ=1, title="福利活动", summary="", game="原神"):
+def item(pid, typ=1, title="福利活动", summary="", game="原神", created_at=0):
     return {
         "post_id": pid, "title": title, "summary": summary, "game": game,
         "type": w.TYPES[typ], "type_id": typ,
-        "url": f"https://example.invalid/{pid}", "created_at": 0,
+        "url": f"https://example.invalid/{pid}", "created_at": created_at,
     }
 
 
@@ -200,6 +201,17 @@ class StateTests(unittest.TestCase):
         self.assertEqual(w.prune_seen(seen), 2)
         self.assertEqual(set(seen["posts"]), {"new"})
         self.assertEqual(set(seen["codes"]), {"NEW1"})
+
+    def test_prune_old_runs_and_coverage(self):
+        seen = {
+            "posts": {}, "codes": {},
+            "runs": [{"at": "2020-01-01 09:00"}, {"at": "2026-11-17 09:00"}],
+            "coverage": [{"published": "2020-01-01 12:00"},
+                         {"published": "2026-11-17 12:00"}],
+        }
+        w.prune_seen(seen)
+        self.assertEqual(len(seen["runs"]), 1)
+        self.assertEqual(len(seen["coverage"]), 1)
 
     def test_meta_preserved_but_not_injected_into_empty_state(self):
         # 空状态仍不含 meta（保持首次运行/旧格式判定不变）
@@ -411,6 +423,82 @@ class MainTests(unittest.TestCase):
         self.assertEqual(len(self.pushed), 2)             # 日报 + 新码
         self.assertIn("新兑换码", self.pushed[-1][0])
 
+    def test_quiet_hours_hold_content_until_morning(self):
+        # 夜间静默：不推、不登记，资讯和码都攒到早报第一轮
+        self.run_main([item("1001")])                     # seed
+        night = lambda hour=None: (None, "夜间静默")
+        with mock.patch.object(w, "current_slot", night):
+            self.out = StringIO()
+            code = self.run_main([item("1001"), item("2001")],
+                                 codes=([hit()], 0, 5))
+        self.assertEqual(code, 0)
+        self.assertEqual(self.pushed, [])
+        self.assertIn("夜间静默", self.out.getvalue())
+        seen, _ = w.load_seen()
+        self.assertNotIn("2001", seen["posts"])
+        self.assertNotIn("STARRAIL9A8B7C", seen["codes"])
+
+        # 早报第一轮补推夜间攒下的内容
+        self.out = StringIO()
+        morning = lambda hour=None: ("morning", "早报")
+        with mock.patch.object(w, "current_slot", morning):
+            code = self.run_main([item("1001"), item("2001")],
+                                 codes=([hit()], 0, 5))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.pushed), 1)
+        self.assertIn("早报", self.pushed[0][0])
+        self.assertIn("STARRAIL9A8B7C", self.pushed[0][1])
+        self.assertIn("福利活动", self.pushed[0][1])
+
+
+    def test_run_and_coverage_recorded(self):
+        self.run_main([item("1001")])                     # seed 不登记运行
+        created = int(time.time()) - 3600
+        self.out = StringIO()
+        code = self.run_main([item("1001"), item("2001", created_at=created)])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.pushed), 1)
+        seen, _ = w.load_seen()
+        self.assertEqual(seen["runs"][-1]["slot"], "noon")
+        self.assertEqual(seen["runs"][-1]["pushed"], 1)
+        self.assertEqual(len(seen["coverage"]), 1)
+        self.assertGreaterEqual(seen["coverage"][0]["minutes"], 59)
+        self.assertEqual(seen["coverage"][0]["publish_hour"],
+                         time.localtime(created).tm_hour)
+        self.assertIn("[覆盖]", self.out.getvalue())
+
+
+class ReportTests(unittest.TestCase):
+    def test_empty_state(self):
+        self.assertIn("暂无运行记录", w.report({"posts": {}, "codes": {}}))
+
+    def test_formats_runs_and_latency(self):
+        now = time.time()
+        today = time.strftime("%Y-%m-%d", time.localtime(now))
+        seen = {
+            "posts": {}, "codes": {},
+            "runs": [
+                {"at": f"{today} 09:30", "slot": "morning", "pushed": 1,
+                 "posts": 1, "codes": 0},
+                {"at": f"{today} 14:10", "slot": "noon", "pushed": 1,
+                 "posts": 2, "codes": 1},
+            ],
+            "coverage": [
+                {"published": f"{today} 12:05", "pushed": f"{today} 14:10",
+                 "minutes": 125, "publish_hour": 12, "game": "原神", "type": "活动"},
+                {"published": f"{today} 18:05", "pushed": f"{today} 21:10",
+                 "minutes": 185, "publish_hour": 18, "game": "原神", "type": "公告"},
+            ],
+        }
+        text = w.report(seen)
+        self.assertIn("运行 **2** 次", text)
+        self.assertIn("早报槽有运行：1/1 天", text)
+        self.assertIn("午报槽有运行：1/1 天", text)
+        self.assertIn("晚报槽有运行：0/1 天", text)
+        self.assertIn("12 点批", text)
+        self.assertIn("2h05m", text)
+        self.assertIn("18 点批", text)
+
 
 class PushResultTests(unittest.TestCase):
     def test_token_invalid_logs_error(self):
@@ -439,7 +527,8 @@ class PushResultTests(unittest.TestCase):
 class SlotWindowTests(unittest.TestCase):
     def test_boundaries(self):
         cases = {
-            0: ("morning", "早报"), 11: ("morning", "早报"),
+            0: (None, "夜间静默"), 8: (None, "夜间静默"),
+            9: ("morning", "早报"), 11: ("morning", "早报"),
             12: ("noon", "午报"), 17: ("noon", "午报"),
             18: ("evening", "晚报"), 23: ("evening", "晚报"),
         }
