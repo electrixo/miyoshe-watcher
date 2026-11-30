@@ -319,3 +319,10 @@ python src/checkin.py
 
 `docs/experiments/`（拆分 vs 合并 cron 的旧对照备份）已删除——架构已改密打，旧实验备份无参考价值。
 `docs/digest-timing.md` / `docs/schedule-drift.md` 保留：含 28 样本实测数据，是"为什么改密打"的证据链。
+
+2026-11-30 代码清理（都是 0 引用，原位置已留注释说明来历）：
+- `mihoyo_codes.SEQ_MARK_RE`：早期「按序号切段取码」方案残留，已被 `CN_LIST_RE` 取代；
+- `checkin.MAX_ACCOUNTS`：多账号方案的预留常量，最终按单账号实现；
+- `--codes-only` 保留为手动工具（前瞻夜补抓），已在 docstring 标注不在调度里；
+- `GAME_PATH` / `GAME_ID_MAP` / `GAME_RULES` 里的崩坏3、崩坏学园2、未定**不删**：
+  排除只是本项目当前的取舍，映射表是给 fork 使用者的公共能力。
