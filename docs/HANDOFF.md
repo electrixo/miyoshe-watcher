@@ -4,12 +4,12 @@
 > 有冲突时以仓库里的实际代码为准。
 
 **接手先看**：[`docs/signin-protocol.md`](signin-protocol.md) —— 签到接口、凭证、错误码、变更时间线与差距表
-（2026-11-23 核对；签到协议层已知落后，当前未启用）。
+（2026-11-27 核对；旧路径实测可用，签到当前按产品决策未启用）。
 
 ## TL;DR
 
 - 只做米游社的 Python 工具：福利监测 + 兑换码提醒（只读），可选自动签到（需 Cookie）。
-- 零第三方依赖，运行在 GitHub Actions；**94 个离线测试全绿**。
+- 零第三方依赖，运行在 GitHub Actions；**101 个离线测试全绿**。
 - 已验证：真实抓取、pushplus 送达、真实签到、Actions 定时运行。
 - 当前设计（2026-11-27 起「密打 + 分槽」）：单条 `7,37 * * * *`（48 点/天，实际兑现 4~5 次），
   脚本按北京时间早/午/晚报分槽去重。详见 [`slots-dispatch.md`](slots-dispatch.md)。
@@ -39,9 +39,10 @@ src/
   mihoyo_comments.py 评论区取码（默认关闭，MIHOYO_COMMENTS=1 才启用；接口路径待实测）
   mihoyo_http.py     gzip/deflate、10s 超时、1 次重试
   checkin.py         签到：DS2、info 先行、失败分类、1/3/7 告警
-tests/               94 个离线用例 + fixtures；tests/__init__.py 负责把 src/ 加入 sys.path
+tests/               101 个离线用例 + fixtures；tests/__init__.py 负责把 src/ 加入 sys.path
 state/
   seen_news.json     posts + codes + slots（早/午/晚报最后推送日期）
+                     + runs（每轮到达记录）+ coverage（发布→推送时延）
   checkin_state.json last_run/last_ok/alerts
 .github/workflows/
   watch.yml           主流程：密打 cron，每轮跑完整流程
@@ -78,8 +79,9 @@ GET https://bbs-api.miyoushe.com/post/wapi/searchPosts?keyword=…&page_size=10
 
 ### 3.4 签到
 
-> ⚠ 2026-11-20 米游社变更了凭证与签到路径：下面的路径 / Cookie 说明只反映**当前代码行为**，
-> 最新协议事实、错误码与差距见 [`signin-protocol.md`](signin-protocol.md)。
+> ⚠ 2026-11-20 米游社灰度调整了凭证与签到路径；**2026-11-27 外网实机验证本账号 old 路径仍可用**
+> （roles/info/sign 全通，sign 返回 `-5003`）。下面的路径 / Cookie 说明仍反映**当前代码行为**，
+> 最新协议事实与错误码见 [`signin-protocol.md`](signin-protocol.md)。
 
 ```
 GET  https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie
@@ -139,6 +141,7 @@ roles → 每个角色 info → 已签跳过 → sign → 复核 info 只取天�
 - `[码] + CODE | 游戏 | 区域 | score=…`，并汇总新码/候选数
 - `[码] 本轮未发现新兑换码（候选 N 个）`
 - `[推送] 成功/未配置/失败`
+- `[覆盖] 原神 活动 发布 11-27 12:03 → 推送 14:25（+2h22m）`
 - `[ERROR] PUSHPLUS_TOKEN 无效或已过期（code=903）`
 - `[ERROR] 资讯抓取全部失败 / 兑换码搜索全部失败`
 - 签到：`[告警] 推送成功`、`[ERROR] 告警未送达，本次不推进告警阶梯`
@@ -152,8 +155,9 @@ roles → 每个角色 info → 已签跳过 → sign → 复核 info 只取天�
 | cron | `7,37 * * * *`（每 30 分钟一个点，一天 48 点） |
 | 实际兑现 | 约 4~5 次/天（GitHub 只派发少数触发点，约 2%） |
 | 每轮内容 | 抓资讯 + 抓码 + 签到（签到幂等；未启用则跳过） |
-| 推送去重 | 早报 00–12 / 午报 12–18 / 晚报 18–24，每槽每天最多一条日报 |
-| 新码 | 不受槽限制，随时推 |
+| 推送去重 | 早报 09–12 / 午报 12–18 / 晚报 18–24，每槽每天最多一条日报 |
+| 夜间静默 | 00–09 不推、不登记，内容攒到早报第一轮 |
+| 新码 | 不受槽限制，随时推（夜间静默除外） |
 
 - 实测派发延迟 4h07–11h46，且**派发本身随机**：24 小时内 19 个触发只兑现 1 次
 - 所以不再反推触发时刻（前提不成立），改用密度换覆盖；被丢弃的触发点不产生请求
@@ -165,12 +169,13 @@ roles → 每个角色 info → 已签跳过 → sign → 复核 info 只取天�
 | 项 | 状态 |
 |---|---|
 | 代码 | 完成 |
-| 离线测试 | 94 个通过 |
+| 离线测试 | 101 个通过 |
 | 真实抓取 | 通过 |
 | pushplus 送达 | 通过 |
-| 签到 | 11-20 真实运行通过（1m31s）；**当前未启用**（无 `CHECKIN_COOKIE`），协议层落后 |
+| 签到 | 11-20 真实运行通过（1m31s）；**当前未启用是产品决策**；11-27 外网实测 roles/info/sign 全通 |
 | Actions 定时 | 密打 + 分槽去重（2026-11-27 起，观察中） |
 | 推送去重 | 已实现（`slots` 早/午/晚三槽）|
+| 覆盖度量 | 已实现：`runs` 到达记录 + `coverage` 发布→推送时延，`--report` 输出近 14 天统计 |
 | HTTP 调优 | 已做（TIMEOUT 10 / MAX_RETRY 1）|
 | README | 已更新 |
 | LICENSE | 已补（MIT）|
@@ -182,9 +187,12 @@ roles → 每个角色 info → 已签跳过 → sign → 复核 info 只取天�
 3. [x] HTTP 调优——已完成：`mihoyo_http.py` 的 `TIMEOUT` 20→10、`MAX_RETRY` 2→1。
 4. [x] 评论区取码——实测结论：加 DS2 签名后候选路径仍全部 404，接口路径/salt 未经真机验证，
    **保持默认关闭**（`MIHOYO_COMMENTS=1` 才启用）。模块代码完整、有降级，待接口确认后可启用。
-5. [ ] 签到协议升级（唯一剩余）：原神/星铁改按游戏分段路径、V2 凭证优先、补 `-464`/`1002`/`-500001`
-   错误码分类。当前签到未启用，详见 [`signin-protocol.md`](signin-protocol.md) 第 7 节。
+5. [ ] 签到兼容性增强（**可选，非启用前提**）：11-27 实测旧路径可用，故暂不改；
+   等出现 `-500001`/`-100` 时再按 [`signin-protocol.md`](signin-protocol.md) 1.2 迁移分段路径、
+   V2 优先、补 `-464`/`1002`/`-500001` 分类。启用前的自检见该文档第 8 节。
 6. [x] 覆盖 18:00 发布的资讯（约 24%）：密打后由晚报槽（18–24）覆盖，但依赖当天该时段有兑现。
+7. [x] 覆盖度量：每轮记 `runs`、每推一条记 `coverage`，`--report` 输出近 14 天
+   运行次数/槽覆盖天数/12 点批与 18 点批的延迟中位数与 P90，已接进 Job Summary。
 
 ## 8. 注意事项
 
@@ -211,6 +219,7 @@ python src/watch_mihoyo.py --dry-run
 python src/watch_mihoyo.py --seed
 python src/watch_mihoyo.py --codes-only
 python src/watch_mihoyo.py --test-push
+python src/watch_mihoyo.py --report
 
 python src/checkin.py --probe
 python src/checkin.py --dry-run
@@ -219,7 +228,7 @@ python src/checkin.py
 
 ## 10. 验收
 
-- [x] 94 个离线测试通过
+- [x] 101 个离线测试通过
 - [x] `--dry-run` 能预览且不写状态
 - [x] 配置 token 后能收到 pushplus
 - [x] `src/checkin.py --probe` 无 1034
