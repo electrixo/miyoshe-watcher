@@ -133,14 +133,6 @@ python src/watch_mihoyo.py --report
 - 签到默认关闭；请自行承担账号风控、封号等风险，不要用于批量注册或刷奖励
 - 本项目按「现状」提供，不提供任何明示或暗示的担保
 
-## 文档
-
-| 文件 | 内容 |
-|---|---|
-| [`docs/HANDOFF.md`](docs/HANDOFF.md) | 交接总览、协议事实、运行流程、排障 |
-| [`docs/slots-dispatch.md`](docs/slots-dispatch.md) | 密打 + 分槽的设计依据与实测 |
-| [`docs/signin-protocol.md`](docs/signin-protocol.md) | 签到接口、错误码、变更时间线 |
-| [`docs/schedule-drift.md`](docs/schedule-drift.md) | GitHub 调度偏移历史样本 |
 
 ## License
 
