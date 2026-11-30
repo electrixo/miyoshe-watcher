@@ -11,8 +11,9 @@
 
 推送节奏（2026-11-27 起）：
     GitHub 定时派发一天只兑现少数几次且时刻随机，所以 cron 改成密打（每 30 分钟），
-    由本脚本按「北京时间分槽」去重：早报 00-12 / 午报 12-18 / 晚报 18-24，
+    由本脚本按「北京时间分槽」去重：早报 09-12 / 午报 12-18 / 晚报 18-24，
     每槽每天最多推一条日报；新兑换码不受槽限制，随时推。
+    09:00 前为夜间静默：不推送、不登记，内容攒到早报第一轮一起发。
 
 风控要点：
     * 必须带 Accept-Encoding: gzip, deflate 并手动解压，否则会被判 1034
@@ -24,6 +25,7 @@
     python watch_mihoyo.py --seed          # 只登记历史，不推送
     python watch_mihoyo.py --codes-only    # 只搜兑换码（前瞻窗口用），不抓资讯
     python watch_mihoyo.py --test-push     # 只发一条测试推送，不抓取、不写状态
+    python watch_mihoyo.py --report        # 打印近 14 天到达/覆盖统计，不抓取
     python watch_mihoyo.py --page-size 20
 """
 
@@ -64,6 +66,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE_PATH = os.path.join(ROOT, "state", "seen_news.json")
 PAGE_SIZE = 10
 KEEP_DAYS = 90
+REPORT_DAYS = 14
 PAUSE_SECONDS = 0.3
 
 TAG_RE = re.compile(r"<[^>]+>")
@@ -165,6 +168,9 @@ def load_seen():
                     seen["meta"] = dict(data["meta"])
                 if isinstance(data.get("slots"), dict):
                     seen["slots"] = dict(data["slots"])
+                for key in ("runs", "coverage"):
+                    if isinstance(data.get(key), list):
+                        seen[key] = list(data[key])
                 return seen, False
             return {"posts": dict(data), "codes": {}}, False
     except Exception:
@@ -175,15 +181,22 @@ def load_seen():
 # 每轮兑现只推一个槽：同槽同日推过就静默，避免 48 点密打下重复轰炸。
 # 窗口按北京时间切，对应米游社的发布节奏（12:00 约 53%、18:00 约 24%）。
 SLOT_WINDOWS = (
-    ("morning", 0, 12, "早报"),
+    ("morning", 9, 12, "早报"),
     ("noon", 12, 18, "午报"),
     ("evening", 18, 24, "晚报"),
 )
+# 沿用旧哨兵的「夜间静默」：09:00 前不推送、不登记，攒到早报第一轮一起发。
+QUIET_END = 9
 
 
 def current_slot(hour=None):
-    """返回 (slot, 中文标签)。hour 便于单测注入，默认取本地（TZ=Asia/Shanghai）。"""
+    """返回 (slot, 中文标签)；夜间静默时段返回 (None, "夜间静默")。
+
+    hour 便于单测注入，默认取本地（TZ=Asia/Shanghai）。
+    """
     h = time.localtime().tm_hour if hour is None else hour
+    if h < QUIET_END:
+        return None, "夜间静默"
     for slot, start, end, label in SLOT_WINDOWS:
         if start <= h < end:
             return slot, label
@@ -219,7 +232,105 @@ def prune_seen(seen, keep_days=KEEP_DAYS):
             old_codes.append(code)
     for code in old_codes:
         del seen["codes"][code]
-    return len(old_posts) + len(old_codes)
+    removed = len(old_posts) + len(old_codes)
+    # 运行/覆盖记录按日期同样滚动清理，避免状态文件无限增长
+    for key, field in (("runs", "at"), ("coverage", "published")):
+        rows = seen.get(key)
+        if isinstance(rows, list):
+            kept = [r for r in rows if isinstance(r, dict)
+                    and str(r.get(field) or "")[:10] >= cutoff]
+            removed += len(rows) - len(kept)
+            seen[key] = kept
+    return removed
+
+
+def record_run(seen, slot, pushed, posts, codes, now=None):
+    """登记本轮运行的到达信息，供 --report 统计派发与槽覆盖。"""
+    now = time.time() if now is None else now
+    seen.setdefault("runs", []).append({
+        "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(now)),
+        "slot": slot or "quiet",
+        "pushed": 1 if pushed else 0,
+        "posts": int(posts),
+        "codes": int(codes),
+    })
+
+
+def coverage_entries(items, now=None):
+    """算每条被推内容「发布 → 推送」的时延，供 --report 统计窗口覆盖。"""
+    now = time.time() if now is None else now
+    entries = []
+    for item in items:
+        created = int(item.get("created_at") or 0)
+        if created <= 0:
+            continue
+        minutes = max(0, int((now - created) // 60))
+        entries.append({
+            "published": time.strftime("%Y-%m-%d %H:%M", time.localtime(created)),
+            "pushed": time.strftime("%Y-%m-%d %H:%M", time.localtime(now)),
+            "minutes": minutes,
+            "publish_hour": time.localtime(created).tm_hour,
+            "game": item.get("game") or "",
+            "type": item.get("type") or "",
+        })
+    return entries
+
+
+def report(seen, days=REPORT_DAYS, now=None):
+    """近 N 天到达/覆盖统计，markdown 输出（同时用于 Job Summary）。"""
+    now = time.time() if now is None else now
+    cutoff = time.strftime("%Y-%m-%d", time.localtime(now - days * 86400))
+    runs = [r for r in (seen.get("runs") or [])
+            if isinstance(r, dict) and str(r.get("at") or "")[:10] >= cutoff]
+    cov = [c for c in (seen.get("coverage") or [])
+           if isinstance(c, dict) and str(c.get("published") or "")[:10] >= cutoff]
+
+    lines = [f"## 覆盖统计（近 {days} 天）", ""]
+    if not runs:
+        lines.append("暂无运行记录（本版上线后开始累计）")
+        return "\n".join(lines)
+
+    per_day = {}
+    for run in runs:
+        per_day.setdefault(str(run["at"])[:10], set()).add(run.get("slot") or "quiet")
+    lines.append(f"- 运行 **{len(runs)}** 次，覆盖 **{len(per_day)}** 天，"
+                 f"日均 **{len(runs) / len(per_day):.1f}** 次")
+    for slot, label in (("morning", "早报"), ("noon", "午报"),
+                        ("evening", "晚报"), ("quiet", "夜间静默")):
+        hit = sum(1 for slots in per_day.values() if slot in slots)
+        lines.append(f"- {label}槽有运行：{hit}/{len(per_day)} 天")
+
+    if not cov:
+        lines.append("")
+        lines.append("暂无可统计的推送延迟（本版上线后开始累计）")
+        return "\n".join(lines)
+
+    def bucket(hour):
+        if 11 <= hour <= 13:
+            return "12 点批"
+        if 17 <= hour <= 19:
+            return "18 点批"
+        return "其他"
+
+    groups = {}
+    for c in cov:
+        groups.setdefault(bucket(int(c.get("publish_hour") or 0)), []).append(
+            int(c.get("minutes") or 0))
+
+    def hm(m):
+        return f"{m // 60}h{m % 60:02d}m"
+
+    lines.append("")
+    lines.append("| 发布批次 | 条数 | 中位延迟 | P90 | 最大 |")
+    lines.append("|---|---|---|---|---|")
+    for name in ("12 点批", "18 点批", "其他"):
+        vals = sorted(groups.get(name) or [])
+        if not vals:
+            continue
+        mid = vals[len(vals) // 2]
+        p90 = vals[min(len(vals) - 1, int(len(vals) * 0.9))]
+        lines.append(f"| {name} | {len(vals)} | {hm(mid)} | {hm(p90)} | {hm(vals[-1])} |")
+    return "\n".join(lines)
 
 
 def select_new(items, seen):
@@ -326,6 +437,10 @@ def main(argv):
             page_size = int(argv[argv.index("--page-size") + 1])
         except (IndexError, ValueError):
             log("[WARN] --page-size 需要整数，使用默认值")
+    if "--report" in argv:
+        seen, _ = load_seen()
+        print(report(seen))
+        return 0
     today = time.strftime("%Y-%m-%d")
 
     if test_push:
@@ -372,8 +487,12 @@ def main(argv):
     seen, first_run = load_seen()
     slots = seen.setdefault("slots", {})
     slot, slot_label = current_slot()
-    slot_done = slots.get(slot) == today
-    log(f"[槽] {slot_label}（{slot}）今天已推送={slot_done}")
+    quiet = slot is None
+    slot_done = (not quiet) and slots.get(slot) == today
+    if quiet:
+        log("[槽] 夜间静默（09:00 前不推送），新内容留到早报")
+    else:
+        log(f"[槽] {slot_label}（{slot}）今天已推送={slot_done}")
     new_items, push_items = select_new(items, seen)
     new_hits = select_new_codes(code_hits, seen)
 
@@ -400,25 +519,33 @@ def main(argv):
         log(f"[码] 本轮未发现新兑换码（候选 {len(code_hits)} 个）")
 
     if not new_items and not new_hits:
+        record_run(seen, slot, 0, 0, 0)
+        if not dry:
+            prune_seen(seen)
+            save_seen(seen)
         log("本轮无新增内容")
         return 0 if failures < total else 1
 
     if not push_items and not new_hits:
         # 新帖都不命中关键词：静默登记，不打扰
         mark_seen(seen, new_items, new_hits, today)
+        record_run(seen, slot, 0, 0, 0)
         if not dry:
             prune_seen(seen)
             save_seen(seen)
         log(f"新增 {len(new_items)} 条，未命中福利关键词且无兑换码，不推送")
         return 0 if failures < total else 1
 
-    # 密打下每轮都可能被兑现：日报只在「本槽今天还没推」时发，码随时推。
-    push_digest = bool(push_items) and not slot_done
-    if not push_digest and not new_hits:
-        # 本槽已推：可推的资讯不登记（留给下一槽），只登记不推送的帖子，避免永久漏推
-        log(f"[槽] {slot_label}今天已推送，{len(push_items)} 条资讯留到下一槽")
+    # 密打下每轮都可能被兑现：日报只在「本槽今天还没推」时发，码随时推（夜间静默除外）。
+    push_digest = bool(push_items) and not quiet and not slot_done
+    push_codes = bool(new_hits) and not quiet
+    if not push_digest and not push_codes:
+        # 夜间静默或本槽已推：可推的内容不登记（留给下一槽），避免永久漏推
+        why = "夜间静默" if quiet else f"{slot_label}今天已推送"
+        log(f"[槽] {why}，{len(push_items)} 条资讯 + {len(new_hits)} 个码留到下一槽")
         mark_seen(seen, new_items, [], today,
                   keep_posts=[i["post_id"] for i in push_items])
+        record_run(seen, slot, 0, len(push_items), len(new_hits))
         if not dry:
             prune_seen(seen)
             save_seen(seen)
@@ -446,13 +573,22 @@ def main(argv):
     else:
         log(f"[推送] 成功：{title}")
 
+    # 记录「发布 → 推送」时延：日报里的每条福利各一条，供 --report 统计窗口覆盖
+    entries = coverage_entries(push_items) if push_digest else []
+    for e in entries:
+        log(f"[覆盖] {e['game']} {e['type']} 发布 {e['published'][5:]} → "
+            f"推送 {e['pushed'][11:]}（+{e['minutes'] // 60}h{e['minutes'] % 60:02d}m）")
+
     if push_digest:
         mark_seen(seen, new_items, new_hits, today)
         slots[slot] = today
+        seen.setdefault("coverage", []).extend(entries)
+        record_run(seen, slot, 1, len(push_items), len(new_hits))
     else:
         # 只推了新码：资讯仍留给下一槽
         mark_seen(seen, new_items, new_hits, today,
                   keep_posts=[i["post_id"] for i in push_items])
+        record_run(seen, slot, 1, 0, len(new_hits))
     prune_seen(seen)
     save_seen(seen)
     return 0 if failures < total else 1
