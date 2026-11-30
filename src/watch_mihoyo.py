@@ -23,7 +23,7 @@
     python watch_mihoyo.py                 # 拉一轮，有新内容就打印/推送
     python watch_mihoyo.py --dry-run       # 只打印，不推送、不写状态
     python watch_mihoyo.py --seed          # 只登记历史，不推送
-    python watch_mihoyo.py --codes-only    # 只搜兑换码（前瞻窗口用），不抓资讯
+    python watch_mihoyo.py --codes-only    # 只搜兑换码（仅手动；定时已改密打，不再调度）
     python watch_mihoyo.py --test-push     # 只发一条测试推送，不抓取、不写状态
     python watch_mihoyo.py --report        # 打印近 14 天到达/覆盖统计，不抓取
     python watch_mihoyo.py --page-size 20
@@ -430,6 +430,8 @@ def main(argv):
     dry = "--dry-run" in argv
     force_seed = "--seed" in argv
     codes_only = "--codes-only" in argv
+    # 仅手动工具（前瞻夜临时补抓）：定时调度已改为密打 + 分槽，
+    # workflow 里不再出现这个分支，tests/test_workflow.py 有契约断言锁着。
     test_push = "--test-push" in argv
     page_size = PAGE_SIZE
     if "--page-size" in argv:

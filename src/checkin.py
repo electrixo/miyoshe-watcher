@@ -5,7 +5,9 @@ APP_VERSION = "2.117.0"
 UA = ("Mozilla/5.0 (Linux; Android 12; Unspecified Device) AppleWebKit/537.36 (KHTML, like Gecko) "
       "Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/" + APP_VERSION)
 SALT_X6 = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"
-MAX_ACCOUNTS = 5
+# 这里曾有 MAX_ACCOUNTS = 5（多账号上限的预留常量），最终按单账号实现、从未使用，
+# 2026-11-30 删除。将来若做多账号，可在这里恢复上限并配套改造 load_account()。
+
 
 GAMES = {
     "hk4e_cn": ("原神", "e202311201442471", "https://api-takumi.mihoyo.com", "/event/luna"),
