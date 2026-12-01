@@ -103,11 +103,11 @@ def normalize(item, gid, typ):
 
 
 def wanted(item):
-    """活动全收；公告/资讯要求命中福利关键词，过滤封禁公示之类的噪音。"""
-    if item.get("type_id") == 2:
-        return True
-    blob = f"{item.get('title', '')} {item.get('summary', '')}"
-    return any(k in blob for k in KEYWORDS)
+    """三类资讯（公告/活动/官方资讯）全部推送，不再按关键词过滤。
+
+    2026-12-02 改：用户要求三类都推，每类展示 3 条（见 pick_display）。
+    """
+    return True
 
 
 def fetch_list(gid, typ, page_size=PAGE_SIZE):
@@ -361,7 +361,25 @@ def mark_seen(seen, new_items, new_hits, today, keep_posts=None):
         }
 
 
-def render(push_items, code_hits, today):
+# 每类资讯每槽最多展示条数；未展示的留给下一槽，不登记为已读
+PER_TYPE_LIMIT = 3
+TYPE_ORDER = ("公告", "活动", "资讯")
+
+
+def pick_display(push_items, per_type=PER_TYPE_LIMIT):
+    """按类型各取最新 per_type 条，返回 (展示列表, 展示的 post_id 集合)。"""
+    groups = {}
+    for item in push_items:
+        groups.setdefault(item["type"], []).append(item)
+    shown = []
+    for typ in TYPE_ORDER:
+        rows = sorted(groups.get(typ, []),
+                      key=lambda x: x.get("created_at", 0), reverse=True)
+        shown.extend(rows[:per_type])
+    return shown, {i["post_id"] for i in shown}
+
+
+def render(push_items, code_hits, today, per_type=PER_TYPE_LIMIT):
     lines = [f"## 米游社福利日报 {today}", ""]
 
     if code_hits:
@@ -377,14 +395,17 @@ def render(push_items, code_hits, today):
         lines.append("⚠️ 国服兑换码请在游戏内「设置 → 账户 → 兑换码」兑换，注意有效期。")
         lines.append("")
 
-    groups = {}
-    for item in push_items:
-        groups.setdefault(item["game"], []).append(item)
-    for game, rows in groups.items():
-        rows.sort(key=lambda x: x.get("created_at", 0), reverse=True)
-        lines.append(f"### {game}")
+    shown, _ = pick_display(push_items, per_type)
+    by_type = {}
+    for item in shown:
+        by_type.setdefault(item["type"], []).append(item)
+    for typ in TYPE_ORDER:
+        rows = by_type.get(typ) or []
+        if not rows:
+            continue
+        lines.append(f"### {typ}（{len(rows)}）")
         for item in rows:
-            lines.append(f"- [{item['type']}] [{item['title']}]({item['url']})")
+            lines.append(f"- [{item['game']}] [{item['title']}]({item['url']})")
             if item["summary"]:
                 lines.append(f"  {item['summary'][:120]}")
         lines.append("")
@@ -554,10 +575,16 @@ def main(argv):
         return 0 if failures < total else 1
 
     if push_digest:
-        body = render(push_items, new_hits, today)
+        shown, shown_ids = pick_display(push_items)
+        body = render(shown, new_hits, today)
         title = (f"米游社福利日报 {today}"
-                 f"（{slot_label} · {len(new_hits)} 码 / {len(push_items)} 条福利）")
+                 f"（{slot_label} · {len(new_hits)} 码 / {len(shown)} 条资讯）")
+        # 未展示的资讯不登记，留给下一槽继续排队（每类每槽最多 3 条）
+        kept_ids = [i["post_id"] for i in push_items if i["post_id"] not in shown_ids]
+        if kept_ids:
+            log(f"[槽] 另有 {len(kept_ids)} 条资讯超出每类上限，留到下一槽")
     else:
+        shown_ids, kept_ids = set(), [i["post_id"] for i in push_items]
         body = render([], new_hits, today)
         title = f"米游社新兑换码 {today}（{len(new_hits)}）"
     print(body)
@@ -575,17 +602,18 @@ def main(argv):
     else:
         log(f"[推送] 成功：{title}")
 
-    # 记录「发布 → 推送」时延：日报里的每条福利各一条，供 --report 统计窗口覆盖
-    entries = coverage_entries(push_items) if push_digest else []
+    # 记录「发布 → 推送」时延：只统计实际展示的资讯
+    shown_items = [i for i in push_items if i["post_id"] in shown_ids] if push_digest else []
+    entries = coverage_entries(shown_items) if push_digest else []
     for e in entries:
         log(f"[覆盖] {e['game']} {e['type']} 发布 {e['published'][5:]} → "
             f"推送 {e['pushed'][11:]}（+{e['minutes'] // 60}h{e['minutes'] % 60:02d}m）")
 
     if push_digest:
-        mark_seen(seen, new_items, new_hits, today)
+        mark_seen(seen, new_items, new_hits, today, keep_posts=kept_ids)
         slots[slot] = today
         seen.setdefault("coverage", []).extend(entries)
-        record_run(seen, slot, 1, len(push_items), len(new_hits))
+        record_run(seen, slot, 1, len(shown_items), len(new_hits))
     else:
         # 只推了新码：资讯仍留给下一槽
         mark_seen(seen, new_items, new_hits, today,

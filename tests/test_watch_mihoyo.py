@@ -84,33 +84,50 @@ class WantedTests(unittest.TestCase):
     def test_welfare_notice_is_wanted(self):
         self.assertTrue(w.wanted(self.items["1001"]))
 
-    def test_ban_notice_is_filtered(self):
-        self.assertFalse(w.wanted(self.items["1002"]))
-
-    def test_activity_always_wanted(self):
-        self.assertTrue(w.wanted(self.items["2001"]))
-
-    def test_plain_news_filtered(self):
-        self.assertFalse(w.wanted(self.items["3001"]))
-
-    def test_news_with_keyword_wanted(self):
+    def test_all_three_types_are_wanted(self):
+        # 2026-12-02 起：公告/活动/官方资讯三类全推，不再按关键词过滤
+        self.assertTrue(w.wanted(self.items["1002"]))   # 封禁公示也推
+        self.assertTrue(w.wanted(self.items["2001"]))   # 活动
+        self.assertTrue(w.wanted(self.items["3001"]))   # 普通资讯也推
         self.assertTrue(w.wanted(self.items["3002"]))
 
-    def test_welfare_signal_keywords_are_wanted(self):
-        # 这些真实帖以前不含老关键词→被静默登记、永远不推
-        for title in ("限定5星角色登录即领", "参与获得缤纷惊喜礼盒代币",
-                      "3.3版本「商城」上新说明", "3.3版本限时频段（下期）",
-                      "开服福利免费领取", "预约公测送补偿", "充值返利活动"):
+    def test_no_keyword_filter_any_more(self):
+        # 之前被过滤的版本说明/祈愿/封禁/展示帖，现在全部推
+        for title in ("4.7版本更新说明", "神铸赋形武器概率UP！",
+                      "【2026年11月16日】账号封禁公示", "帕姆展览馆 | 其一",
+                      "不可售影像丨知更鸟"):
             item = {"title": title, "summary": "", "type_id": 1}
             self.assertTrue(w.wanted(item), title)
 
-    def test_version_and_gacha_and_ban_still_filtered(self):
-        # 用户明确不要的三类仍须过滤：版本更新说明 / 祈愿概率UP / 账号封禁公示
-        for title in ("4.7版本更新说明", "4.7版本游戏优化及已知问题说明",
-                      "「炎天铸名」祈愿：集录祈愿开启", "神铸赋形武器概率UP！",
-                      "【2026年11月16日】账号封禁公示", "列车信箱意见反馈集中帖"):
-            item = {"title": title, "summary": "", "type_id": 1}
-            self.assertFalse(w.wanted(item), title)
+    def test_pick_display_per_type_limit(self):
+        # 每类最多展示 3 条，按发布时间倒序
+        items = []
+        for typ in ("公告", "活动", "资讯"):
+            for n in range(5):
+                items.append({"post_id": f"{typ}{n}", "title": f"{typ}{n}",
+                              "type": typ, "type_id": 1, "game": "原神",
+                              "url": "x", "summary": "", "created_at": n})
+        shown, ids = w.pick_display(items)
+        self.assertEqual(len(shown), 9)          # 3 类 × 3 条
+        self.assertEqual(len(ids), 9)
+        # 每类取的是 created_at 最大的 3 条（4,3,2）
+        for typ in ("公告", "活动", "资讯"):
+            got = [i["post_id"] for i in shown if i["type"] == typ]
+            self.assertEqual(set(got), {f"{typ}4", f"{typ}3", f"{typ}2"})
+
+    def test_render_groups_by_type(self):
+        items = []
+        for typ in ("公告", "活动", "资讯"):
+            for n in range(4):
+                items.append({"post_id": f"{typ}{n}", "title": f"标题{typ}{n}",
+                              "type": typ, "type_id": 1, "game": "原神",
+                              "url": "x", "summary": "", "created_at": n})
+        body = w.render(items, [], "2026-12-02")
+        self.assertIn("### 公告（3）", body)
+        self.assertIn("### 活动（3）", body)
+        self.assertIn("### 资讯（3）", body)
+        self.assertNotIn("标题公告0", body)   # 最旧的没展示
+        self.assertIn("标题公告3", body)      # 最新的展示了
 
 
 def router(url):
@@ -146,11 +163,12 @@ class CollectTests(unittest.TestCase):
 
 
 class SelectNewTests(unittest.TestCase):
-    def test_unwanted_new_item_is_recorded_but_not_pushed(self):
+    def test_all_new_items_are_pushable(self):
+        # 三类全推：封禁公示等也不再过滤
         items = [item("a"), item("b", title="封禁公示")]
         new_items, push_items = w.select_new(items, {"posts": {}, "codes": {}})
         self.assertEqual([i["post_id"] for i in new_items], ["a", "b"])
-        self.assertEqual([i["post_id"] for i in push_items], ["a"])
+        self.assertEqual([i["post_id"] for i in push_items], ["a", "b"])
 
     def test_seen_items_are_skipped(self):
         new_items, push_items = w.select_new(
