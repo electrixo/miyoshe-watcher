@@ -51,17 +51,6 @@ GAMES = {
 }
 TYPES = {1: "公告", 2: "活动", 3: "资讯"}
 
-# 公告 / 资讯按关键词过滤；活动（type=2）全收。
-# 2026-11-29 补充「明确福利信号」：真实帖子里「限定5星角色登录即领」「礼盒代币」
-# 「商城上新」「限时频段」都不含老词，导致有效资讯被静默登记、永远不推。
-# 刻意不加入「版本/更新/优化/祈愿/概率UP/封禁公示」——那类属于版本说明/卡池/公告，
-# 不是玩家要的福利提醒（实测噪音大，见日志「新增N条未命中福利关键词」）。
-KEYWORDS = (
-    "福利", "签到", "礼包", "兑换码", "前瞻", "领取", "奖励", "活动", "兑换",
-    "即领", "登录即领", "免费", "赠送", "礼盒", "代币", "补偿",
-    "上新", "限时", "开服", "公测", "预约", "返利",
-)
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE_PATH = os.path.join(ROOT, "state", "seen_news.json")
 PAGE_SIZE = 10
@@ -103,10 +92,7 @@ def normalize(item, gid, typ):
 
 
 def wanted(item):
-    """三类资讯（公告/活动/官方资讯）全部推送，不再按关键词过滤。
-
-    2026-12-02 改：用户要求三类都推，每类展示 3 条（见 pick_display）。
-    """
+    """三类资讯全部推送。保留此函数作为过滤策略的单一入口，便于日后恢复筛选。"""
     return True
 
 
@@ -334,7 +320,7 @@ def report(seen, days=REPORT_DAYS, now=None):
 
 
 def select_new(items, seen):
-    """(本轮新帖, 其中需要推送的)。新帖无论是否命中关键词都记入 seen。"""
+    """(本轮新帖, 其中需要推送的)。三类资讯全推，故两者当前等价。"""
     new_items = [i for i in items if i["post_id"] not in seen["posts"]]
     push_items = [i for i in new_items if wanted(i)]
     return new_items, push_items
@@ -379,7 +365,8 @@ def pick_display(push_items, per_type=PER_TYPE_LIMIT):
     return shown, {i["post_id"] for i in shown}
 
 
-def render(push_items, code_hits, today, per_type=PER_TYPE_LIMIT):
+def render(push_items, code_hits, today):
+    """渲染日报。push_items 应已由 pick_display 截取，此处只负责排版。"""
     lines = [f"## 米游社福利日报 {today}", ""]
 
     if code_hits:
@@ -395,9 +382,8 @@ def render(push_items, code_hits, today, per_type=PER_TYPE_LIMIT):
         lines.append("⚠️ 国服兑换码请在游戏内「设置 → 账户 → 兑换码」兑换，注意有效期。")
         lines.append("")
 
-    shown, _ = pick_display(push_items, per_type)
     by_type = {}
-    for item in shown:
+    for item in push_items:
         by_type.setdefault(item["type"], []).append(item)
     for typ in TYPE_ORDER:
         rows = by_type.get(typ) or []
@@ -523,7 +509,8 @@ def main(argv):
         if dry:
             # 首次运行也要能看到“将要推送什么”，否则 dry-run 无从排查
             if push_items or new_hits:
-                print(render(push_items, new_hits, today))
+                shown, _ = pick_display(push_items)
+                print(render(shown, new_hits, today))
             log(f"dry-run 首次运行预览：{len(new_items)} 条内容 / {len(new_hits)} 个兑换码，"
                 f"不推送、不写状态")
             return 0
@@ -547,16 +534,6 @@ def main(argv):
             prune_seen(seen)
             save_seen(seen)
         log("本轮无新增内容")
-        return 0 if failures < total else 1
-
-    if not push_items and not new_hits:
-        # 新帖都不命中关键词：静默登记，不打扰
-        mark_seen(seen, new_items, new_hits, today)
-        record_run(seen, slot, 0, 0, 0)
-        if not dry:
-            prune_seen(seen)
-            save_seen(seen)
-        log(f"新增 {len(new_items)} 条，未命中福利关键词且无兑换码，不推送")
         return 0 if failures < total else 1
 
     # 密打下每轮都可能被兑现：日报只在「本槽今天还没推」时发，码随时推（夜间静默除外）。

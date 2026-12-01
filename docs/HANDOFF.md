@@ -334,11 +334,23 @@ python src/checkin.py
 
 **为什么推翻之前的关键词过滤**：用户核对了大量帖子后确认"抓到了只是被过滤"，
 明确要求三类资讯都推。之前 `wanted()` 的 9+12 个福利关键词会把版本说明/角色展示/生日快乐
-等挡掉——现在这些也推。注意这与 12.2 的"福利信号关键词"是**相反方向**的决策，
-以本节为准（关键词常量 `KEYWORDS` 保留但 `wanted()` 已不用它）。
+等挡掉——现在这些也推。注意这与 12.2 的"福利信号关键词"是**相反方向**的决策，以本节为准。
+（12-02 后续清理：死的 `KEYWORDS` 常量已删除，`wanted()` 仅保留为过滤策略单一入口、恒返回 True。）
 
 **未展示的帖不丢**：每类超过 3 条的部分通过 `keep_posts` 不登记进 seen，留给下一槽排队；
 `--report` 的时延统计也只算实际展示的帖。代价是 GitHub 派发少时，积压资讯要几轮才推完。
 
 **测试**：`test_all_three_types_are_wanted` / `test_pick_display_per_type_limit` /
-`test_render_groups_by_type` 锁定新行为；99 个测试全过。
+`test_render_groups_by_type` 锁定新行为；100 个测试全过。
+
+### 12.8 死代码清理（12-02）
+
+审查脚本时发现并修复两处维护隐患（行为不变）：
+
+1. **死的 `KEYWORDS` 常量**：12.7 改全推后没人再用 `wanted()` 里的关键词，22 个词的常量成死代码。
+   已删除；同时删掉永不可达的"未命中关键词→静默登记"分支，更新 `select_new` 过时文档串。
+   `wanted()` 保留为过滤策略单一入口（恒 True），日后要恢复筛选只改这一处。
+2. **`render()` 重复截取**：原先 main 用 `pick_display` 截取后传给 render，render 内部又调一次
+   `pick_display`——结果虽相同，但两处耦合（`per_type` 不一致就会出 bug）。
+   现改为职责分离：`pick_display` 负责截取、`render` 只排版；新增 `test_render_does_not_truncate`
+   锁定"render 不截取"。注意：调用 render 前必须先 pick_display（first_run 预览也已同步）。

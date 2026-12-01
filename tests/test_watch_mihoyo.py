@@ -116,18 +116,29 @@ class WantedTests(unittest.TestCase):
             self.assertEqual(set(got), {f"{typ}4", f"{typ}3", f"{typ}2"})
 
     def test_render_groups_by_type(self):
+        # render 只排版、不截取：截取由 pick_display 负责，两者职责分离
         items = []
         for typ in ("公告", "活动", "资讯"):
             for n in range(4):
                 items.append({"post_id": f"{typ}{n}", "title": f"标题{typ}{n}",
                               "type": typ, "type_id": 1, "game": "原神",
                               "url": "x", "summary": "", "created_at": n})
-        body = w.render(items, [], "2026-12-02")
+        shown, _ = w.pick_display(items)
+        body = w.render(shown, [], "2026-12-02")
         self.assertIn("### 公告（3）", body)
         self.assertIn("### 活动（3）", body)
         self.assertIn("### 资讯（3）", body)
-        self.assertNotIn("标题公告0", body)   # 最旧的没展示
-        self.assertIn("标题公告3", body)      # 最新的展示了
+        self.assertNotIn("标题公告0", body)   # 最旧的没被 pick
+        self.assertIn("标题公告3", body)      # 最新的被 pick 并展示
+
+    def test_render_does_not_truncate(self):
+        # render 不再自己截取：传入 4 条就显示 4 条（防止与 pick_display 重复耦合）
+        items = [{"post_id": f"p{n}", "title": f"标题{n}", "type": "公告",
+                  "type_id": 1, "game": "原神", "url": "x", "summary": "",
+                  "created_at": n} for n in range(4)]
+        body = w.render(items, [], "2026-12-02")
+        self.assertIn("标题0", body)
+        self.assertIn("### 公告（4）", body)
 
 
 def router(url):
