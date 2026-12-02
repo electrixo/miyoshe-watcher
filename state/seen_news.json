@@ -42,6 +42,41 @@
    "score": 4,
    "url": "https://www.miyoushe.com/ys/article/79269642"
   },
+  "XBGD1204CC": {
+   "first_seen": "2026-12-02",
+   "game": "",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79884348"
+  },
+  "XBGD4399ICON": {
+   "first_seen": "2026-12-02",
+   "game": "",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79908349"
+  },
+  "XBGDBZYY": {
+   "first_seen": "2026-12-02",
+   "game": "",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79884348"
+  },
+  "XBGDHYKBFX": {
+   "first_seen": "2026-12-02",
+   "game": "",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79884348"
+  },
+  "XBGDTAPHP": {
+   "first_seen": "2026-12-02",
+   "game": "",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79884348"
+  },
   "千星奇域一起拍拍拍": {
    "first_seen": "2026-11-17",
    "game": "原神",
@@ -117,6 +152,78 @@
    "published": "2026-11-30 12:10",
    "pushed": "2026-11-30 20:17",
    "type": "公告"
+  },
+  {
+   "game": "原神",
+   "minutes": 230,
+   "publish_hour": 12,
+   "published": "2026-12-02 12:00",
+   "pushed": "2026-12-02 15:50",
+   "type": "活动"
+  },
+  {
+   "game": "原神",
+   "minutes": 1668,
+   "publish_hour": 12,
+   "published": "2026-12-01 12:02",
+   "pushed": "2026-12-02 15:50",
+   "type": "活动"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 225,
+   "publish_hour": 12,
+   "published": "2026-12-02 12:05",
+   "pushed": "2026-12-02 15:50",
+   "type": "公告"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 466,
+   "publish_hour": 8,
+   "published": "2026-12-02 08:03",
+   "pushed": "2026-12-02 15:50",
+   "type": "公告"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 530,
+   "publish_hour": 7,
+   "published": "2026-12-02 07:00",
+   "pushed": "2026-12-02 15:50",
+   "type": "公告"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 350,
+   "publish_hour": 10,
+   "published": "2026-12-02 10:00",
+   "pushed": "2026-12-02 15:50",
+   "type": "活动"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 185,
+   "publish_hour": 12,
+   "published": "2026-12-02 12:45",
+   "pushed": "2026-12-02 15:50",
+   "type": "资讯"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 200,
+   "publish_hour": 12,
+   "published": "2026-12-02 12:30",
+   "pushed": "2026-12-02 15:50",
+   "type": "资讯"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 215,
+   "publish_hour": 12,
+   "published": "2026-12-02 12:15",
+   "pushed": "2026-12-02 15:50",
+   "type": "资讯"
   }
  ],
  "posts": {
@@ -305,7 +412,16 @@
   "79861771": "2026-11-30",
   "79862093": "2026-11-30",
   "79876663": "2026-12-01",
-  "79876687": "2026-12-01"
+  "79876687": "2026-12-01",
+  "79878891": "2026-12-02",
+  "79904839": "2026-12-02",
+  "79905564": "2026-12-02",
+  "79907506": "2026-12-02",
+  "79911573": "2026-12-02",
+  "79911785": "2026-12-02",
+  "79912113": "2026-12-02",
+  "79912652": "2026-12-02",
+  "79913149": "2026-12-02"
  },
  "runs": [
   {
@@ -328,10 +444,18 @@
    "posts": 18,
    "pushed": 0,
    "slot": "quiet"
+  },
+  {
+   "at": "2026-12-02 15:50",
+   "codes": 5,
+   "posts": 9,
+   "pushed": 1,
+   "slot": "noon"
   }
  ],
  "slots": {
   "evening": "2026-11-30",
-  "morning": "2026-11-30"
+  "morning": "2026-11-30",
+  "noon": "2026-12-02"
  }
 }
