@@ -92,6 +92,10 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("记录触发来源", self.watch)
         self.assertIn("schedule=${{ github.event.schedule }}", self.watch)
 
+    def test_watch_job_allows_quiet_sleep(self):
+        # 静默期可能 sleep 到 09:00（最长约 5.5h），job 超时必须留足余量
+        self.assertIn("timeout-minutes: 360", self.watch)
+
     # ---- 手动触发入口 ---------------------------------------------------
 
     def test_manual_dispatch_keeps_its_two_booleans(self):
