@@ -453,10 +453,13 @@ class MainTests(unittest.TestCase):
         self.assertIn("新兑换码", self.pushed[-1][0])
 
     def test_quiet_hours_hold_content_until_morning(self):
-        # 夜间静默：不推、不登记，资讯和码都攒到早报第一轮
+        # 夜间静默：不推、不登记，资讯和码都攒到早报第一轮。
+        # 距 09:00 超过等待上限（模拟凌晨早段运行），本轮不做 sleep。
         self.run_main([item("1001")])                     # seed
         night = lambda hour=None: (None, "夜间静默")
-        with mock.patch.object(w, "current_slot", night):
+        with mock.patch.object(w, "current_slot", night), \
+                mock.patch.object(w, "seconds_until_quiet_end",
+                                  lambda *a, **k: 8 * 3600):
             self.out = StringIO()
             code = self.run_main([item("1001"), item("2001")],
                                  codes=([hit()], 0, 5))
@@ -479,6 +482,54 @@ class MainTests(unittest.TestCase):
         self.assertIn("STARRAIL9A8B7C", self.pushed[0][1])
         self.assertIn("福利活动", self.pushed[0][1])
 
+
+    def test_quiet_hours_sleep_until_nine_when_feasible(self):
+        # 静默期且距 09:00 可等待：原地 sleep 后直接推早报，不等下一次派发
+        self.run_main([item("1001")])                     # seed
+        slots = [(None, "夜间静默"), ("morning", "早报")]
+        with mock.patch.object(w, "current_slot",
+                               side_effect=lambda hour=None: slots.pop(0)), \
+                mock.patch.object(w, "seconds_until_quiet_end",
+                                  lambda *a, **k: 60), \
+                mock.patch.object(w.time, "sleep") as sleeper:
+            self.out = StringIO()
+            code = self.run_main([item("1001"), item("2001")],
+                                 codes=([hit()], 0, 5))
+        self.assertEqual(code, 0)
+        sleeper.assert_called_once_with(90)               # 等待秒数 + 30s 缓冲
+        self.assertEqual(len(self.pushed), 1)
+        self.assertIn("早报", self.pushed[0][0])
+        self.assertIn("STARRAIL9A8B7C", self.pushed[0][1])
+        self.assertIn("等待至 09:00", self.out.getvalue())
+
+    def test_quiet_hours_too_early_keeps_waiting(self):
+        # 距 09:00 超过上限（如 03:30 前）：不 sleep，留到下一槽
+        self.run_main([item("1001")])                     # seed
+        with mock.patch.object(w, "current_slot",
+                               lambda hour=None: (None, "夜间静默")), \
+                mock.patch.object(w, "seconds_until_quiet_end",
+                                  lambda *a, **k: 8 * 3600), \
+                mock.patch.object(w.time, "sleep") as sleeper:
+            self.out = StringIO()
+            code = self.run_main([item("1001"), item("2001")])
+        self.assertEqual(code, 0)
+        sleeper.assert_not_called()
+        self.assertEqual(self.pushed, [])
+        self.assertIn("超过等待上限", self.out.getvalue())
+
+    def test_dry_run_quiet_does_not_sleep(self):
+        self.run_main([item("1001")])                     # seed
+        with mock.patch.object(w, "current_slot",
+                               lambda hour=None: (None, "夜间静默")), \
+                mock.patch.object(w, "seconds_until_quiet_end",
+                                  lambda *a, **k: 60), \
+                mock.patch.object(w.time, "sleep") as sleeper:
+            self.out = StringIO()
+            code = self.run_main([item("1001"), item("2001")],
+                                 argv=["--dry-run"])
+        self.assertEqual(code, 0)
+        sleeper.assert_not_called()
+        self.assertEqual(self.pushed, [])
 
     def test_run_and_coverage_recorded(self):
         self.run_main([item("1001")])                     # seed 不登记运行
@@ -554,6 +605,10 @@ class PushResultTests(unittest.TestCase):
 
 
 class SlotWindowTests(unittest.TestCase):
+    def test_seconds_until_quiet_end(self):
+        self.assertEqual(w.seconds_until_quiet_end(5, 56), 3 * 3600 + 4 * 60)
+        self.assertEqual(w.seconds_until_quiet_end(8, 59, 30), 30)
+
     def test_boundaries(self):
         cases = {
             0: (None, "夜间静默"), 8: (None, "夜间静默"),
