@@ -14,6 +14,7 @@
     由本脚本按「北京时间分槽」去重：早报 09-12 / 午报 12-18 / 晚报 18-24，
     每槽每天最多推一条日报；新兑换码不受槽限制，随时推。
     09:00 前为夜间静默：不推送、不登记，内容攒到早报第一轮一起发。
+    静默期若有内容且距 09:00 ≤ MAX_QUIET_SLEEP，本轮原地等到 09:00 再推（最多 5.5h）。
 
 风控要点：
     * 必须带 Accept-Encoding: gzip, deflate 并手动解压，否则会被判 1034
@@ -173,6 +174,9 @@ SLOT_WINDOWS = (
 )
 # 沿用旧哨兵的「夜间静默」：09:00 前不推送、不登记，攒到早报第一轮一起发。
 QUIET_END = 9
+# 静默期把内容攒住，等于把"送达"委托给"下一次运行"；派发稀疏时它可能整天不出现。
+# 所以能等到 09:00 的运行就原地等（GitHub 单 job 上限 6 小时，留 30 分钟余量）。
+MAX_QUIET_SLEEP = int(5.5 * 3600)
 
 
 def current_slot(hour=None):
@@ -187,6 +191,14 @@ def current_slot(hour=None):
         if start <= h < end:
             return slot, label
     return "evening", "晚报"
+
+
+def seconds_until_quiet_end(hour=None, minute=0, second=0):
+    """距 QUIET_END 还有多少秒；h/m/s 便于单测注入，默认取本地时间。"""
+    if hour is None:
+        now = time.localtime()
+        hour, minute, second = now.tm_hour, now.tm_min, now.tm_sec
+    return QUIET_END * 3600 - (hour * 3600 + minute * 60 + second)
 
 
 def save_seen(seen):
@@ -535,6 +547,21 @@ def main(argv):
             save_seen(seen)
         log("本轮无新增内容")
         return 0 if failures < total else 1
+
+    # 夜间静默且本轮有可推内容：能等到 09:00 就原地等，别把送达委托给下一次运行
+    # （派发稀疏时下一次可能整天不来，见 HANDOFF §12.9）。
+    if quiet and (push_items or new_hits) and not dry:
+        wait = seconds_until_quiet_end()
+        if 0 < wait <= MAX_QUIET_SLEEP:
+            log(f"[槽] 夜间静默，等待至 09:00 再推送（约 {wait // 3600}h"
+                f"{(wait % 3600) // 60:02d}m）")
+            time.sleep(wait + 30)
+            slot, slot_label = current_slot()
+            quiet = slot is None
+            slot_done = (not quiet) and slots.get(slot) == today
+            log(f"[槽] 醒来：{slot_label}（{slot}）今天已推送={slot_done}")
+        else:
+            log(f"[槽] 夜间静默，距 09:00 还有 {wait // 3600}h，超过等待上限，留到下一槽")
 
     # 密打下每轮都可能被兑现：日报只在「本槽今天还没推」时发，码随时推（夜间静默除外）。
     push_digest = bool(push_items) and not quiet and not slot_done
