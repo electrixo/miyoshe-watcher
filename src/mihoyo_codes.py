@@ -14,6 +14,9 @@ from typing import Optional, Tuple
 from mihoyo_http import http_json
 
 SEARCH_API = "https://bbs-api.miyoushe.com/post/wapi/searchPosts"
+# 搜索接口把正文截断到 100 字符；码常在末尾（国际服段），必须补全文才抓得到。
+CONTENT_TRUNCATED_LEN = 100
+POST_FULL_API = "https://bbs-api.miyoushe.com/post/wapi/getPostFull"
 DEFAULT_KEYWORDS = (
     "兑换码", "前瞻直播兑换码", "礼包码", "兑换中心", "版本福利",
     # 前瞻码常被整理进「总结/省流版」帖，正文里码最全，单独搜这一类
@@ -66,15 +69,28 @@ STOPWORDS = frozenset({
     "CDKEY", "CDKEYS", "LOGIN", "QQGROUP", "WECHAT", "TAPTAP", "BILIBILI",
     "MYSQL", "LINUX", "WINDOWS", "CHROME", "GMAIL", "GOOGLE", "APPLE",
     "STEAM", "EPIC", "PSN", "XBOX", "SONY", "MIHOYO", "HOYOVERSE",
+    # 全文接口偶带回的 HTML 属性名/占位符（非兑换码）
+    "CLASS", "DIVIDER", "CONTENTEDITABLE", "IMAGE", "UPLOAD", "UPLOADED",
+    "FALSE", "TRUE", "NULL", "MIYOUSHE", "BAEDDC", "SPAN", "STYLE",
+    "BUTTON", "SRC", "ALT", "TITLE", "WIDTH", "HEIGHT", "PLACEHOLDER",
 })
+
+
+def _looks_like_hash(token):
+    """32 位十六进制串是资源 hash，不是兑换码。"""
+    return len(token) == 32 and bool(re.fullmatch(r"[0-9A-F]{32}", token))
 
 CANDIDATE_RE = re.compile(r"(?<![0-9A-Za-z])[0-9A-Z]{8,32}(?![0-9A-Za-z])")
 
 # 国服前瞻码是中文短句（实测：坏灭肇始之时 / 星神阿哈祝福你），
 # 只出现在「国服兑换码：」「国服：」「国际服：」这类标注之后。
+# 2026-12-05：标注后的码常是逐行裸列（国服：\n码A\n码B），旧的 \n 截断导致全漏，
+# 改为允许跨行，靠"下一标注/章节标题/书名号"收尾；CN_BLOCK/STOPWORDS 逐 token 挡噪音。
 MARKER_RE = re.compile(
     r"(国服兑换码(?:（中文）|\(中文\))?|国际服兑换码|国服|国际服)\s*[:：]\s*"
-    r"(.*?)(?=(?:国服兑换码|国际服兑换码|国服|国际服)\s*[:：]|【|=|\n|$)"
+    r"(.*?)(?=(?:国服兑换码|国际服兑换码|国服|国际服)\s*[:：]|【|=|"
+    r"使用方法|UP池|卡池|新角色|新怪物|兑换渠道|有效期|$)",
+    re.S,   # 允许段内跨行：码常逐行裸列
 )
 CN_TOKEN_RE = re.compile(r"^[\u4e00-\u9fff]{4,12}$")
 ASCII_TOKEN_RE = re.compile(r"^[A-Za-z0-9]{3,32}$")
@@ -113,6 +129,8 @@ we you your my with from at by on as it its one two three first last next click 
 using used make makes made open took take add addcode redeem code codes gift gifts bonus
 normal sentence real very really also still only even much many some any such into over
 after before because while which who whom whose what why how where when daily weekly event
+class divider contenteditable image upload uploaded false true null miyoushe span style
+button src alt title width height placeholder https http baeddc
 """.upper().split())
 
 
@@ -155,6 +173,8 @@ def _looks_like_code(token):
     if token in STOPWORDS:
         return False
     if token.isdigit():
+        return False
+    if _looks_like_hash(token):
         return False
     letters = sum(c.isalpha() for c in token)
     if letters < 3:
@@ -220,7 +240,7 @@ def extract_marked(text):
         marker, segment = match.group(1), match.group(2)
         region = "国际服" if "国际" in marker else "国服"
         for token in re.split(r"[\s,，、;；/|]+", segment):
-            token = token.strip()
+            token = token.strip().strip("()（）")   # 去掉「(中文也是兑换码)」这类括号说明
             if not token:
                 continue
             if CN_TOKEN_RE.match(token):
@@ -298,11 +318,22 @@ def extract_hidden_ascii(text):
     hits, seen = [], set()
     for match in HIDDEN_TOKEN_RE.finditer(text):
         token = match.group(0).upper()
-        if token in ENGLISH_NOISE or token in seen:
+        if token in ENGLISH_NOISE or token in seen or _looks_like_hash(token):
             continue
         seen.add(token)
         hits.append(CodeHit(token, None, 5, ("强语境隐藏码",)))
     return hits
+
+
+def fetch_full_body(post_id):
+    """补取帖子全文；失败返回空串（调用方回退到已截断的 body）。"""
+    try:
+        data = http_json(f"{POST_FULL_API}?post_id={post_id}&read=1")
+        outer = (data.get("data") or {}).get("post") or {}
+        post = outer.get("post") or outer   # 接口嵌套 data.post.post.content
+        return str(post.get("content") or "")
+    except Exception:
+        return ""
 
 
 def find_codes(text):
@@ -358,6 +389,15 @@ def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
 
             title = str(post.get("subject") or "")
             body = str(post.get("content") or "")
+            # 搜索接口把正文截到 100 字符，码常在末尾（国际服段）被截掉。
+            # 对疑似截断的帖补取全文；失败则回退到已截断的 body，不影响主流程。
+            if len(body) >= CONTENT_TRUNCATED_LEN:
+                full = fetch_full_body(post_id)
+                if full:
+                    body = full
+                else:
+                    print(time.strftime("%H:%M:%S"),
+                          f"[WARN] 补取全文失败 post={post_id}，用截断正文", flush=True)
             game = detect_game(title, body) or GAME_ID_MAP.get(post.get("game_id"))
             if game and game in excluded:
                 continue

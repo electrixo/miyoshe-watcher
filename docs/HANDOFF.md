@@ -354,3 +354,22 @@ python src/checkin.py
    `pick_display`——结果虽相同，但两处耦合（`per_type` 不一致就会出 bug）。
    现改为职责分离：`pick_display` 负责截取、`render` 只排版；新增 `test_render_does_not_truncate`
    锁定"render 不截取"。注意：调用 render 前必须先 pick_display（first_run 预览也已同步）。
+
+### 12.10 原神 7.3 直播码漏抓：两个真 bug（12-05）
+
+用户反馈 12-04 晚直播的 6 个码（她所眷爱的世界/冰之女皇安娜丝塔夏/冬宫侍影达妮卡 +
+theworldsheloves/cryoarchonafs/theheadmaid）没收到。**不是没抓到帖子，是识别链路两处 bug**：
+
+1. **标注段被换行截断**：帖子正文是「国服：(中文也是兑换码)\n码A\n码B\n国际服：\n码…」这种
+   逐行裸列，`MARKER_RE` 用 `\n` 当段结束符，导致「国服：」段匹配为空、6 个码只认出 1 个。
+   修复：`MARKER_RE` 加 `re.S` 允许跨行，收尾改用"下一标注/章节标题/书名号"；`extract_marked`
+   的 token 清洗加 `.strip("()（）")` 去掉括号说明。**锁住回归**：
+   `test_marked_multiline_bare_list`（用真实帖子 80001567 的格式）。
+2. **搜索接口正文截断到 100 字符**：码在末尾国际服段被截掉（`thehead`、`THEWORLDSH`）。
+   修复：`collect_codes` 对 `len(body) >= 100` 的帖调 `getPostFull` 补全文
+   （`data.post.post.content`，多套一层 post），失败回退截断正文只记 WARN。
+   补全文后偶带回 HTML 属性名（CLASS/DIVIDER/…）和 32 位资源 hash——加入 `ENGLISH_NOISE` /
+   `STOPWORDS`，并加 `_looks_like_hash` 过滤（两条提取路径都过滤）。
+
+**验证**：真实帖子 80001567 的 6 个码全识别、0 误报；线上 `collect_codes` 新码正好是这 6 个。
+**遗留**：米游社全文接口短时间高频调用会返回空（风控），本例靠少量截断帖补取、影响有限。

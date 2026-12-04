@@ -71,6 +71,26 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(hits.get("NEVERGONNAGIVE"), "国际服")
         self.assertEqual(hits.get("AHA"), "国际服")
 
+    def test_marked_multiline_bare_list(self):
+        # 2026-12-05 真实帖子格式（原神7.3前瞻兑换码，米游社80001567）：
+        # 「国服：(说明)」后逐行裸列中文码，国际服后逐行小写英文码。
+        # 旧正则遇 \n 截断 → 6个码只认出1个；此例锁住跨行解析。
+        text = ("APP复制最后一位有个看不见的空格\n"
+                "国服：(中文也是兑换码)\n"
+                "她所眷爱的世界\n冰之女皇安娜丝塔夏\n冬宫侍影达妮卡\n"
+                "国际服：\n"
+                "theworldsheloves\ncryoarchonafs\ntheheadmaid\n"
+                "使用方法：派蒙-设置-账户-兑换码\nUP池子：\n")
+        got = {h.code: h.region for h in c.find_codes(text)}
+        self.assertEqual(got, {
+            "她所眷爱的世界": "国服",
+            "冰之女皇安娜丝塔夏": "国服",
+            "冬宫侍影达妮卡": "国服",
+            "THEWORLDSHELOVES": "国际服",
+            "CRYOARCHONAFS": "国际服",
+            "THEHEADMAID": "国际服",
+        })
+
     def test_marked_header_words_are_ignored(self):
         self.assertEqual(c.extract_marked("国服兑换码： 前瞻兑换码 有效期"), [])
 
