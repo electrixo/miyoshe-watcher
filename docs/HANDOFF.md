@@ -399,3 +399,15 @@ theworldsheloves/cryoarchonafs/theheadmaid）没收到。**不是没抓到帖子
 **教训**：`quiet` 的语义是"别半夜推日报打扰用户"，不该套到有时效性的码上。
 这类"通用开关误伤特例"的 bug 靠日志才能发现——用户反馈"抓到了没推"时优先查运行日志的
 `[槽]` 行，而不是猜测识别逻辑。
+
+### 12.12 晚报兜底清空积压（12-05）
+
+用户明确设计原则：**晚报是当天最后兜底，触发了就把当天资讯全发过来，不能落到第二天**；
+码仍是抓到就推（标题不带"晚报"字样，不改）。
+
+**问题**：`pick_display` 对所有槽都用每类 3 条上限，晚报超出的部分"留给下一槽"——
+但晚报已是最后一槽，留着就是次日早报，违背兜底语义。
+
+**修复**：`pick_display(per_type=None)` 表示不限；main 里 `slot == "evening"` 时传 None，
+早/午报仍每类 3 条。晚报一次推完当天该类全部积压并登记，无 kept、不拖次日。
+新增 `test_pick_display_evening_unlimited` / `test_evening_digest_clears_all_backlog`（共 110 测试全过）。

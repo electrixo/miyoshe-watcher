@@ -100,7 +100,7 @@ class WantedTests(unittest.TestCase):
             self.assertTrue(w.wanted(item), title)
 
     def test_pick_display_per_type_limit(self):
-        # 每类最多展示 3 条，按发布时间倒序
+        # 早/午报：每类最多展示 3 条，按发布时间倒序
         items = []
         for typ in ("公告", "活动", "资讯"):
             for n in range(5):
@@ -114,6 +114,18 @@ class WantedTests(unittest.TestCase):
         for typ in ("公告", "活动", "资讯"):
             got = [i["post_id"] for i in shown if i["type"] == typ]
             self.assertEqual(set(got), {f"{typ}4", f"{typ}3", f"{typ}2"})
+
+    def test_pick_display_evening_unlimited(self):
+        # 晚报兜底：per_type=None 不限条数，当天该类全部展示（不拖到次日）
+        items = []
+        for typ in ("公告", "活动", "资讯"):
+            for n in range(5):
+                items.append({"post_id": f"{typ}{n}", "title": f"{typ}{n}",
+                              "type": typ, "type_id": 1, "game": "原神",
+                              "url": "x", "summary": "", "created_at": n})
+        shown, ids = w.pick_display(items, per_type=None)
+        self.assertEqual(len(shown), 15)         # 3 类 × 5 条，全展示
+        self.assertEqual(len(ids), 15)
 
     def test_render_groups_by_type(self):
         # render 只排版、不截取：截取由 pick_display 负责，两者职责分离
@@ -422,6 +434,22 @@ class MainTests(unittest.TestCase):
         self.assertEqual(len(self.pushed), 2)
         self.assertIn("午报之后的新帖", self.pushed[-1][1])
         self.assertIn("晚报", self.pushed[-1][0])
+
+    def test_evening_digest_clears_all_backlog(self):
+        # 晚报是当天最后兜底：不限每类 3 条，一次清空全部积压，不拖到次日
+        self.run_main([item("1001")])                     # seed（午报槽，见 setUp mock）
+        many = [item(f"e{n}") for n in range(5)]          # 5 条同类（公告）新帖
+        with mock.patch.object(w, "current_slot", lambda hour=None: ("evening", "晚报")):
+            self.out = StringIO()
+            code = self.run_main([item("1001")] + many)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.pushed), 1)
+        body = self.pushed[-1][1]
+        for n in range(5):
+            self.assertIn(f"e{n}", body)                  # 5 条全在，没留到次日
+        seen, _ = w.load_seen()
+        for n in range(5):
+            self.assertIn(f"e{n}", seen["posts"])         # 全部登记
 
     def test_code_push_keeps_posts_for_next_slot(self):
         self.run_main([item("1001")])                                  # seed

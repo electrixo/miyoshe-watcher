@@ -359,13 +359,17 @@ def mark_seen(seen, new_items, new_hits, today, keep_posts=None):
         }
 
 
-# 每类资讯每槽最多展示条数；未展示的留给下一槽，不登记为已读
+# 早/午报每类最多展示条数；未展示的留给下一槽，不登记为已读。
+# 晚报是当天最后一槽，不限条数（per_type=None），一次清空积压，避免拖到次日。
 PER_TYPE_LIMIT = 3
 TYPE_ORDER = ("公告", "活动", "资讯")
 
 
 def pick_display(push_items, per_type=PER_TYPE_LIMIT):
-    """按类型各取最新 per_type 条，返回 (展示列表, 展示的 post_id 集合)。"""
+    """按类型各取最新 per_type 条，返回 (展示列表, 展示的 post_id 集合)。
+
+    per_type=None 表示不限（晚报兜底用），当天该类全部展示。
+    """
     groups = {}
     for item in push_items:
         groups.setdefault(item["type"], []).append(item)
@@ -373,7 +377,7 @@ def pick_display(push_items, per_type=PER_TYPE_LIMIT):
     for typ in TYPE_ORDER:
         rows = sorted(groups.get(typ, []),
                       key=lambda x: x.get("created_at", 0), reverse=True)
-        shown.extend(rows[:per_type])
+        shown.extend(rows if per_type is None else rows[:per_type])
     return shown, {i["post_id"] for i in shown}
 
 
@@ -581,11 +585,14 @@ def main(argv):
         return 0 if failures < total else 1
 
     if push_digest:
-        shown, shown_ids = pick_display(push_items)
+        # 晚报是当天最后一槽：不限条数，清空积压（否则超出的会拖到次日）。
+        # 早/午报仍每类 3 条，余量留后续槽。
+        per_type = None if slot == "evening" else PER_TYPE_LIMIT
+        shown, shown_ids = pick_display(push_items, per_type=per_type)
         body = render(shown, new_hits, today)
         title = (f"米游社福利日报 {today}"
                  f"（{slot_label} · {len(new_hits)} 码 / {len(shown)} 条资讯）")
-        # 未展示的资讯不登记，留给下一槽继续排队（每类每槽最多 3 条）
+        # 未展示的资讯不登记，留给下一槽继续排队（早/午报每类最多 3 条；晚报不限）
         kept_ids = [i["post_id"] for i in push_items if i["post_id"] not in shown_ids]
         if kept_ids:
             log(f"[槽] 另有 {len(kept_ids)} 条资讯超出每类上限，留到下一槽")
