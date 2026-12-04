@@ -452,9 +452,9 @@ class MainTests(unittest.TestCase):
         self.assertEqual(len(self.pushed), 2)             # 日报 + 新码
         self.assertIn("新兑换码", self.pushed[-1][0])
 
-    def test_quiet_hours_hold_content_until_morning(self):
-        # 夜间静默：不推、不登记，资讯和码都攒到早报第一轮。
-        # 距 09:00 超过等待上限（模拟凌晨早段运行），本轮不做 sleep。
+    def test_quiet_hours_push_codes_immediately_hold_news(self):
+        # 夜间静默（超过等待上限，不 sleep）：码有强时效性→立刻推；
+        # 资讯攒到早报。距 09:00 8h 超过上限。
         self.run_main([item("1001")])                     # seed
         night = lambda hour=None: (None, "夜间静默")
         with mock.patch.object(w, "current_slot", night), \
@@ -464,14 +464,17 @@ class MainTests(unittest.TestCase):
             code = self.run_main([item("1001"), item("2001")],
                                  codes=([hit()], 0, 5))
         self.assertEqual(code, 0)
-        self.assertEqual(self.pushed, [])
+        self.assertEqual(len(self.pushed), 1)             # 码立刻推
+        self.assertIn("新兑换码", self.pushed[0][0])
+        self.assertIn("STARRAIL9A8B7C", self.pushed[0][1])
         self.assertIn("夜间静默", self.out.getvalue())
         seen, _ = w.load_seen()
-        self.assertNotIn("2001", seen["posts"])
-        self.assertNotIn("STARRAIL9A8B7C", seen["codes"])
+        self.assertNotIn("2001", seen["posts"])           # 资讯仍 hold
+        self.assertIn("STARRAIL9A8B7C", seen["codes"])    # 码已登记
 
-        # 早报第一轮补推夜间攒下的内容
+        # 早报第一轮补推夜间攒下的资讯（码已推过，不再重复）
         self.out = StringIO()
+        self.pushed.clear()
         morning = lambda hour=None: ("morning", "早报")
         with mock.patch.object(w, "current_slot", morning):
             code = self.run_main([item("1001"), item("2001")],
@@ -479,8 +482,8 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(len(self.pushed), 1)
         self.assertIn("早报", self.pushed[0][0])
-        self.assertIn("STARRAIL9A8B7C", self.pushed[0][1])
         self.assertIn("福利活动", self.pushed[0][1])
+        self.assertNotIn("STARRAIL9A8B7C", self.pushed[0][1])  # 码不重复
 
 
     def test_quiet_hours_sleep_until_nine_when_feasible(self):

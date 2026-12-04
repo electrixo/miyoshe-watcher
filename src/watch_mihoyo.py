@@ -548,9 +548,10 @@ def main(argv):
         log("本轮无新增内容")
         return 0 if failures < total else 1
 
-    # 夜间静默且本轮有可推内容：能等到 09:00 就原地等，别把送达委托给下一次运行
+    # 夜间静默且本轮有资讯要推：能等到 09:00 就原地等，别把送达委托给下一次运行
     # （派发稀疏时下一次可能整天不来，见 HANDOFF §12.9）。
-    if quiet and (push_items or new_hits) and not dry:
+    # 注意：只等资讯，不等码——码有强时效性（常 3 天内过期），夜间抓到必须立刻推。
+    if quiet and push_items and not dry:
         wait = seconds_until_quiet_end()
         if 0 < wait <= MAX_QUIET_SLEEP:
             log(f"[槽] 夜间静默，等待至 09:00 再推送（约 {wait // 3600}h"
@@ -563,9 +564,10 @@ def main(argv):
         else:
             log(f"[槽] 夜间静默，距 09:00 还有 {wait // 3600}h，超过等待上限，留到下一槽")
 
-    # 密打下每轮都可能被兑现：日报只在「本槽今天还没推」时发，码随时推（夜间静默除外）。
+    # 密打下每轮都可能被兑现：日报只在「本槽今天还没推」时发（且夜间静默），
+    # 兑换码不受槽位/静默限制，抓到就推——码有时效性，半夜抓到也不能等到 09:00。
     push_digest = bool(push_items) and not quiet and not slot_done
-    push_codes = bool(new_hits) and not quiet
+    push_codes = bool(new_hits)
     if not push_digest and not push_codes:
         # 夜间静默或本槽已推：可推的内容不登记（留给下一槽），避免永久漏推
         why = "夜间静默" if quiet else f"{slot_label}今天已推送"
