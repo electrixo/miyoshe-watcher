@@ -114,7 +114,9 @@ CN_LIST_RE = re.compile(
 CN_BLOCK = ("兑换码", "兑换", "礼包", "前瞻", "有效期", "截止", "领取", "奖励",
             "角色", "武器", "版本", "直播", "获取", "官方", "设置", "关注",
             "点击", "游戏", "请", "账号", "入口", "方法", "步骤", "详情",
-            "制作", "攻略", "支持", "三连", "一键", "如果", "帮助", "有所")
+            "制作", "攻略", "支持", "三连", "一键", "如果", "帮助", "有所",
+            # 富文本帖里"…兑换码和活动信息/各位旅行者提前点个关注…"被误切
+            "信息", "旅行者", "提前", "活动信息", "各位")
 
 # 纯字母隐藏码（如 ifyouarereadingthis / creationnymph）：无任何形态规律，
 # 只能靠「隐藏/汇总/兑换码」强语境作闸门，再排除常见英文单词。
@@ -306,6 +308,28 @@ def extract_cn_list(text):
     return hits
 
 
+def extract_heading_codes(text):
+    """抽取「XX前瞻兑换码」标题行之后、紧邻的连续中文短行（富文本帖常见写法）。
+
+    这类帖把码放在 <h1> 里、以标题「7.3版本「XX」前瞻兑换码」引导，没有「国服：」标注。
+    规则要严：标题必须含"兑换码"且不太长（排除正文长句），其后只取连续的、纯中文
+    4–12 字短行，遇到非中文码形态（有效期/日期/卡池等）即停。
+    """
+    hits, seen = [], set()
+    lines = [ln.strip() for ln in (text or "").split("\n") if ln.strip()]
+    for i, line in enumerate(lines):
+        if "兑换码" not in line or len(line) > 25:
+            continue
+        for nxt in lines[i + 1:]:
+            if not CN_TOKEN_RE.match(nxt) or any(b in nxt for b in CN_BLOCK):
+                break
+            if nxt in seen:
+                continue
+            seen.add(nxt)
+            hits.append(CodeHit(nxt, "国服", 5, ("标题引导中文码",)))
+    return hits
+
+
 def extract_hidden_ascii(text):
     """抽取「隐藏兑换码汇总」类帖里的纯字母英文码。
 
@@ -331,7 +355,12 @@ def fetch_full_body(post_id):
         data = http_json(f"{POST_FULL_API}?post_id={post_id}&read=1")
         outer = (data.get("data") or {}).get("post") or {}
         post = outer.get("post") or outer   # 接口嵌套 data.post.post.content
-        return str(post.get("content") or "")
+        content = str(post.get("content") or "")
+        # 富文本 HTML：块级标签转换行（保留逐行结构），内联标签去掉、保留文本。
+        # 不清洗会把 <span> 里的中文码漏掉、把 class/divider 等属性名当码。
+        content = re.sub(r"</?(?:h[1-6]|p|div|br|li|tr)[^>]*>", "\n", content)
+        content = re.sub(r"<[^>]+>", "", content)
+        return re.sub(r"\n{2,}", "\n", content).strip()
     except Exception:
         return ""
 
@@ -341,7 +370,8 @@ def find_codes(text):
     hits = list(extract(text))
     have = {h.code for h in hits}
     for hit in (extract_marked(text) + extract_bracketed(text)
-                + extract_cn_list(text) + extract_hidden_ascii(text)):
+                + extract_cn_list(text) + extract_heading_codes(text)
+                + extract_hidden_ascii(text)):
         if hit.code not in have:
             have.add(hit.code)
             hits.append(hit)

@@ -91,6 +91,24 @@ class ExtractTests(unittest.TestCase):
             "THEHEADMAID": "国际服",
         })
 
+    def test_heading_guided_codes_from_html(self):
+        # 2026-12-05 真实帖子（米游社79986028）清洗 HTML 后的形态：
+        # 标题「7.3版本「她所眷爱的世界」前瞻兑换码」+ 紧邻的 3 个 h1 中文码。
+        # 没有「国服：」标注，需靠标题引导；且正文长句含"兑换码"不能误切。
+        text = ("各位旅行者不管您身在何处，首先祝您早上中午晚上好～\n"
+                "我们会在12月4日晚上实时更新7.3版本前瞻的兑换码和活动信息，"
+                "各位旅行者提前点个关注，不要错过啦！\n"
+                "7.3版本「她所眷爱的世界」前瞻兑换码\n"
+                "冰之女皇安娜丝塔夏\n她所眷爱的世界\n冬宫侍影达妮卡\n"
+                "直播兑换码有效期至：2026.12.7 日  中午12:00\n")
+        got = {h.code for h in c.find_codes(text)}
+        self.assertEqual(got, {"冰之女皇安娜丝塔夏", "她所眷爱的世界", "冬宫侍影达妮卡"})
+
+    def test_heading_codes_reject_long_sentence(self):
+        # 含"兑换码"的长正文句子不能当标题引导（否则误把后续普通短句当码）
+        text = "我们会在12月4日晚上实时更新7.3版本前瞻的兑换码和活动信息，各位旅行者提前点个关注不要错过\n旅行者们要及时兑换哦\n"
+        self.assertEqual(c.extract_heading_codes(text), [])
+
     def test_marked_header_words_are_ignored(self):
         self.assertEqual(c.extract_marked("国服兑换码： 前瞻兑换码 有效期"), [])
 
