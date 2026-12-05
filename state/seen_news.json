@@ -35,6 +35,20 @@
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/80031893"
   },
+  "HANVT": {
+   "first_seen": "2026-12-06",
+   "game": "",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79908349"
+  },
+  "HANVT5WDAL86": {
+   "first_seen": "2026-12-06",
+   "game": "",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79908349"
+  },
   "HOUROFRUI": {
    "first_seen": "2026-11-17",
    "game": "原神",
@@ -1022,6 +1036,13 @@
    "posts": 22,
    "pushed": 1,
    "slot": "evening"
+  },
+  {
+   "at": "2026-12-06 03:02",
+   "codes": 2,
+   "posts": 0,
+   "pushed": 1,
+   "slot": "quiet"
   }
  ],
  "slots": {
