@@ -127,8 +127,9 @@ class WantedTests(unittest.TestCase):
         self.assertEqual(len(shown), 15)         # 3 类 × 5 条，全展示
         self.assertEqual(len(ids), 15)
 
-    def test_render_groups_by_type(self):
+    def test_render_groups_by_game_then_type(self):
         # render 只排版、不截取：截取由 pick_display 负责，两者职责分离
+        # 2026-12-07 起：游戏为大类（###），游戏内按 兑换码→公告→活动→资讯 分小类（####）
         items = []
         for typ in ("公告", "活动", "资讯"):
             for n in range(4):
@@ -137,11 +138,40 @@ class WantedTests(unittest.TestCase):
                               "url": "x", "summary": "", "created_at": n})
         shown, _ = w.pick_display(items)
         body = w.render(shown, [], "2026-12-02")
-        self.assertIn("### 公告（3）", body)
-        self.assertIn("### 活动（3）", body)
-        self.assertIn("### 资讯（3）", body)
+        self.assertIn("### 原神（9）", body)
+        self.assertIn("#### 公告（3）", body)
+        self.assertIn("#### 活动（3）", body)
+        self.assertIn("#### 资讯（3）", body)
         self.assertNotIn("标题公告0", body)   # 最旧的没被 pick
         self.assertIn("标题公告3", body)      # 最新的被 pick 并展示
+
+    def test_render_game_order_and_code_grouping(self):
+        # 多游戏混排：按 GAMES 声明序（原神→星铁→绝区零）分大类，码归进对应游戏，
+        # 未识别游戏的码垫底单独成组；条目标题不再带 [游戏] 前缀
+        items = [
+            {"post_id": "z1", "title": "绝区零资讯", "type": "资讯", "type_id": 3,
+             "game": "绝区零", "url": "x", "summary": "", "created_at": 3},
+            {"post_id": "y1", "title": "原神公告", "type": "公告", "type_id": 1,
+             "game": "原神", "url": "x", "summary": "", "created_at": 2},
+            {"post_id": "s1", "title": "星铁活动", "type": "活动", "type_id": 2,
+             "game": "崩坏：星穹铁道", "url": "x", "summary": "", "created_at": 1},
+        ]
+        codes = [
+            {"code": "MWDX1204", "game": None, "region": None,
+             "title": "星布谷地公测兑换码汇总", "url": "u0"},
+            {"code": "THEHEADMAID", "game": "原神", "region": "国际服",
+             "title": "7.3前瞻300原石兑换码汇总", "url": "u1"},
+        ]
+        body = w.render(items, codes, "2026-12-07")
+        self.assertLess(body.index("### 原神（2）"), body.index("### 崩坏：星穹铁道（1）"))
+        self.assertLess(body.index("### 崩坏：星穹铁道（1）"), body.index("### 绝区零（1）"))
+        self.assertLess(body.index("### 绝区零（1）"), body.index("### 未识别游戏（1）"))
+        # 码在原神大类内、公告小类之前
+        self.assertLess(body.index("#### 兑换码（1）"), body.index("#### 公告（1）"))
+        self.assertIn("`THEHEADMAID` · 国际服", body)
+        self.assertIn("`MWDX1204` · 区域未标注", body)
+        self.assertNotIn("[原神] [", body)
+        self.assertIn("⚠️ 国服兑换码", body)
 
     def test_render_does_not_truncate(self):
         # render 不再自己截取：传入 4 条就显示 4 条（防止与 pick_display 重复耦合）
@@ -150,7 +180,7 @@ class WantedTests(unittest.TestCase):
                   "created_at": n} for n in range(4)]
         body = w.render(items, [], "2026-12-02")
         self.assertIn("标题0", body)
-        self.assertIn("### 公告（4）", body)
+        self.assertIn("#### 公告（4）", body)
 
 
 def router(url):

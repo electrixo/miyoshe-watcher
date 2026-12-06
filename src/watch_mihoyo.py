@@ -381,35 +381,56 @@ def pick_display(push_items, per_type=PER_TYPE_LIMIT):
     return shown, {i["post_id"] for i in shown}
 
 
+# 游戏大类的展示顺序：主抓的三个游戏按 GAMES 声明序，其余已知游戏按名称排序，
+# 「未识别游戏」（只有码可能落到这里）永远垫底。
+GAME_ORDER = tuple(name for name, _ in GAMES.values())
+UNIDENTIFIED_GAME = "未识别游戏"
+
+
 def render(push_items, code_hits, today):
-    """渲染日报。push_items 应已由 pick_display 截取，此处只负责排版。"""
+    """渲染日报：游戏为大类，游戏内按 兑换码 → 公告 → 活动 → 资讯 分小类。
+
+    push_items 应已由 pick_display 截取，此处只负责排版、不截取。
+    """
     lines = [f"## 米游社福利日报 {today}", ""]
 
-    if code_hits:
-        lines.append(f"### 兑换码（{len(code_hits)}）")
-        for hit in code_hits:
-            lines.append(
-                f"- `{hit['code']}` {hit.get('game') or '游戏未识别'} · "
-                f"{hit.get('region') or '区域未标注'}"
-            )
-            if hit.get("title"):
-                lines.append(f"  来源：[{hit['title'][:40]}]({hit.get('url') or ''})")
-        lines.append("")
-        lines.append("⚠️ 国服兑换码请在游戏内「设置 → 账户 → 兑换码」兑换，注意有效期。")
-        lines.append("")
-
-    by_type = {}
+    codes_by_game, items_by_game = {}, {}
+    for hit in code_hits:
+        codes_by_game.setdefault(hit.get("game") or UNIDENTIFIED_GAME, []).append(hit)
     for item in push_items:
-        by_type.setdefault(item["type"], []).append(item)
-    for typ in TYPE_ORDER:
-        rows = by_type.get(typ) or []
-        if not rows:
-            continue
-        lines.append(f"### {typ}（{len(rows)}）")
-        for item in rows:
-            lines.append(f"- [{item['game']}] [{item['title']}]({item['url']})")
-            if item["summary"]:
-                lines.append(f"  {item['summary'][:120]}")
+        items_by_game.setdefault(item["game"], {}).setdefault(item["type"], []).append(item)
+
+    present = set(codes_by_game) | set(items_by_game)
+    games = [g for g in GAME_ORDER if g in present]
+    games += sorted(present - set(GAME_ORDER) - {UNIDENTIFIED_GAME})
+    if UNIDENTIFIED_GAME in present:
+        games.append(UNIDENTIFIED_GAME)
+
+    for game in games:
+        codes = codes_by_game.get(game) or []
+        by_type = items_by_game.get(game) or {}
+        total = len(codes) + sum(len(rows) for rows in by_type.values())
+        lines.append(f"### {game}（{total}）")
+        if codes:
+            lines.append(f"#### 兑换码（{len(codes)}）")
+            for hit in codes:
+                lines.append(f"- `{hit['code']}` · {hit.get('region') or '区域未标注'}")
+                if hit.get("title"):
+                    lines.append(f"  来源：[{hit['title'][:40]}]({hit.get('url') or ''})")
+            lines.append("")
+        for typ in TYPE_ORDER:
+            rows = by_type.get(typ) or []
+            if not rows:
+                continue
+            lines.append(f"#### {typ}（{len(rows)}）")
+            for item in rows:
+                lines.append(f"- [{item['title']}]({item['url']})")
+                if item["summary"]:
+                    lines.append(f"  {item['summary'][:120]}")
+            lines.append("")
+
+    if code_hits:
+        lines.append("⚠️ 国服兑换码请在游戏内「设置 → 账户 → 兑换码」兑换，注意有效期。")
         lines.append("")
 
     lines.append("---")
