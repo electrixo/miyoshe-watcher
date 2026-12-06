@@ -347,11 +347,20 @@ def extract_listing_codes(text):
     就是码。允许标题后跳过最多 2 行说明（超过则结束，避免吞进无关内容）。
     """
     hits, seen = [], set()
-    active, skipped = False, 0
+    active, skipped, region = False, 0, None
     for line in (text or "").split("\n"):
         line = line.strip()
         if "兑换码" in line and len(line) < 40:
             active, skipped = True, 0
+            # 英文码的区域继承引导标题：「国际服前瞻兑换码（Global Server）」→ 国际服。
+            # 先判国际服再判国服；标题无区域标注时保持 None（区域未标注）。
+            low = line.lower()
+            if "国际服" in line or "海外" in line or "global" in low or "international" in low:
+                region = "国际服"
+            elif "国服" in line or "官服" in line:
+                region = "国服"
+            else:
+                region = None
             continue
         if not active:
             continue
@@ -362,7 +371,7 @@ def extract_listing_codes(text):
             code = line.upper()
             if code not in seen and code not in STOPWORDS:
                 seen.add(code)
-                hits.append(CodeHit(code, None, 5, ("兑换码引导逐行裸列",)))
+                hits.append(CodeHit(code, region, 5, ("兑换码引导逐行裸列",)))
             skipped = 0
             continue
         if CN_TOKEN_RE.match(line) and not any(b in line for b in CN_BLOCK):

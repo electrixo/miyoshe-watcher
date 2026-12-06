@@ -140,11 +140,25 @@ class ExtractTests(unittest.TestCase):
                 "在亚服、美服、欧服游玩的旅行者，可以使用下方三组英文口令：\n"
                 "THEWORLDSHELOVES\nCRYOARCHONAFS\nTHEHEADMAID\n"
                 "本次汇总就到这里~也会同步整理发布，大家下次再见噢~\n")
-        got = {h.code for h in c.find_codes(text)}
-        self.assertEqual(got, {
+        hits = {h.code: h.region for h in c.find_codes(text)}
+        self.assertEqual(set(hits), {
             "她所眷爱的世界", "冰之女皇安娜丝塔夏", "冬宫侍影达妮卡",
             "THEWORLDSHELOVES", "CRYOARCHONAFS", "THEHEADMAID",
         })
+        # 2026-12-07：英文码的区域继承引导标题（国际服前瞻兑换码（Global Server））
+        for code in ("THEWORLDSHELOVES", "CRYOARCHONAFS", "THEHEADMAID"):
+            self.assertEqual(hits[code], "国际服", code)
+        for code in ("她所眷爱的世界", "冰之女皇安娜丝塔夏", "冬宫侍影达妮卡"):
+            self.assertEqual(hits[code], "国服", code)
+
+    def test_listing_codes_region_from_heading(self):
+        # 引导标题决定英文码区域：国际服/国服/无标注三种情况
+        intl = c.extract_listing_codes("国际服兑换码：\nABCDEFGH\n")
+        self.assertEqual([(h.code, h.region) for h in intl], [("ABCDEFGH", "国际服")])
+        cn = c.extract_listing_codes("国服兑换码：\nABCDEFGH\n")
+        self.assertEqual([(h.code, h.region) for h in cn], [("ABCDEFGH", "国服")])
+        none = c.extract_listing_codes("具体兑换码（可直接复制）：\nABCDEFGH\n")
+        self.assertEqual([(h.code, h.region) for h in none], [("ABCDEFGH", None)])
 
     def test_heading_codes_reject_long_sentence(self):
         # 含"兑换码"的长正文句子不能当标题引导（否则误把后续普通短句当码）

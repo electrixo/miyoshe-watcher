@@ -462,3 +462,16 @@ theworldsheloves/cryoarchonafs/theheadmaid）没收到。**不是没抓到帖子
 
 **注意**：`pick_display` 的每类 3 条上限仍是**跨游戏按类型**计数（早/午报），本次不改；
 若日后想按"每游戏每类"限量，改 `pick_display` 即可，render 无需再动。
+
+### 12.15 逐行裸列英文码继承标题区域（12-07）
+
+用户拿 12-05 旧推送截图再次反馈"也会同步整理发布"误报（原帖 80031893）。核实：该误报已由
+§12.13 修复，拉原帖全文实测当前代码 6 码全中、0 误报；GLOBAL/SERVER/也会同步整理发布
+均已登记进 seen（12-05），不会再推。截图是修复前的旧消息，无需再改识别逻辑。
+
+**顺手修的小瑕疵**：`extract_listing_codes` 给英文码固定 `region=None`，导致原帖明确写了
+「国际服前瞻兑换码（Global Server）」的 3 个英文码仍显示"区域未标注"。现改为**区域继承
+引导标题**：标题含 国际服/海外/global/international → 国际服；含 国服/官服 → 国服；
+无标注保持 None。中文码仍固定国服。新增 `test_listing_codes_region_from_heading`，
+`test_listing_codes_cn_and_intl_with_skip` 补区域断言（共 114 测试全过）。
+原帖实测：3 中文码=国服、3 英文码=国际服。
