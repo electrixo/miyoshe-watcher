@@ -166,6 +166,16 @@ class ExtractTests(unittest.TestCase):
         none = c.extract_listing_codes("具体兑换码（可直接复制）：\nABCDEFGH\n")
         self.assertEqual([(h.code, h.region) for h in none], [("ABCDEFGH", None)])
 
+    def test_listing_codes_stop_at_section_heading(self):
+        # 2026-12-07 真实帖（米游社79998415）：兑换码列表后紧跟「卡池：」章节，
+        # 其下的「上半女皇达妮卡」「下半法尔伽尼可」是卡池描述，不能当码。
+        text = ("7.3版本前瞻总结：\n"
+                "兑换码:\n她所眷爱的世界\n冰之女皇安娜丝塔夏\n冬宫侍影达妮卡\n"
+                "卡池：\n上半女皇达妮卡\n下半法尔伽尼可\n"
+                "新角色：\n安娜丝塔夏，冰系五星\n")
+        got = [h.code for h in c.extract_listing_codes(text)]
+        self.assertEqual(got, ["她所眷爱的世界", "冰之女皇安娜丝塔夏", "冬宫侍影达妮卡"])
+
     def test_heading_codes_reject_long_sentence(self):
         # 含"兑换码"的长正文句子不能当标题引导（否则误把后续普通短句当码）
         text = "我们会在12月4日晚上实时更新7.3版本前瞻的兑换码和活动信息，各位旅行者提前点个关注不要错过\n旅行者们要及时兑换哦\n"

@@ -371,6 +371,12 @@ def extract_listing_codes(text):
         if line.startswith("#"):           # 话题标签，列表结束
             active = False
             continue
+        # 章节标题（以冒号结尾的短行，如「卡池：」「新角色：」「活动：」）表示码列表
+        # 已结束；否则其后的中文短行（「上半女皇达妮卡」等卡池描述）会被误当码。
+        # 「兑换码：」这类引导行已在上面处理，不会走到这里。
+        if len(line) <= 12 and (line.endswith("：") or line.endswith(":")):
+            active = False
+            continue
         if re.fullmatch(r"[A-Za-z0-9]{6,32}", line):
             code = line.upper()
             if code not in seen and code not in STOPWORDS:
