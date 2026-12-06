@@ -173,6 +173,19 @@ class WantedTests(unittest.TestCase):
         self.assertNotIn("[原神] [", body)
         self.assertIn("⚠️ 国服兑换码", body)
 
+    def test_render_other_known_game_category(self):
+        # 星布谷地等非主抓游戏：码单独成大类，排在主抓三游戏之后、未识别游戏之前
+        codes = [
+            {"code": "XBGD666", "game": "星布谷地", "region": None, "title": "t", "url": "u"},
+            {"code": "UNKNOWN1", "game": None, "region": None, "title": "t", "url": "u"},
+        ]
+        items = [{"post_id": "z1", "title": "绝区零资讯", "type": "资讯", "type_id": 3,
+                  "game": "绝区零", "url": "x", "summary": "", "created_at": 1}]
+        body = w.render(items, codes, "2026-12-07")
+        self.assertIn("### 星布谷地（1）", body)
+        self.assertLess(body.index("### 绝区零（1）"), body.index("### 星布谷地（1）"))
+        self.assertLess(body.index("### 星布谷地（1）"), body.index("### 未识别游戏（1）"))
+
     def test_render_does_not_truncate(self):
         # render 不再自己截取：传入 4 条就显示 4 条（防止与 pick_display 重复耦合）
         items = [{"post_id": f"p{n}", "title": f"标题{n}", "type": "公告",

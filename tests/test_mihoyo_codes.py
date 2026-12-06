@@ -53,6 +53,12 @@ class ExtractTests(unittest.TestCase):
         self.assertEqual(c.detect_game("绝区零签到"), "绝区零")
         self.assertIsNone(c.detect_game("王者荣耀"))
 
+    def test_detect_game_xbgd(self):
+        # 2026-12-07：星布谷地（gid=10）进映射；游戏名或码前缀都能识别
+        self.assertEqual(c.detect_game("【公测征集】星布谷地公测最全兑换码汇总！共11个！"), "星布谷地")
+        self.assertEqual(c.detect_game("", "XBGD666\nMWDX1204"), "星布谷地")
+        self.assertEqual(c.GAME_ID_MAP[10], "星布谷地")
+
     def test_marked_chinese_codes(self):
         text = ("国服兑换码（中文）： 坏灭肇始之时 天才少年米提亚登场 千星奇域一起拍拍拍"
                 "   = UP角色&武器")

@@ -475,3 +475,15 @@ theworldsheloves/cryoarchonafs/theheadmaid）没收到。**不是没抓到帖子
 无标注保持 None。中文码仍固定国服。新增 `test_listing_codes_region_from_heading`，
 `test_listing_codes_cn_and_intl_with_skip` 补区域断言（共 114 测试全过）。
 原帖实测：3 中文码=国服、3 英文码=国际服。
+
+### 12.16 星布谷地进游戏映射（12-07）
+
+用户确认把新游戏「星布谷地」加入映射，让 XBGD/MWDX 码在日报里单独成大类。
+实测帖 79976315 的 `game_id=10`；`/xbgd/article/` 路径 404，文章 ID 全局唯一，
+URL 沿用 `GAME_PATH` 的 "ys" 回退（/ys/article/79976315 实测可访问）。
+
+- `GAME_ID_MAP` 补 `10: "星布谷地"`；`GAME_RULES` 追加（"星布谷地"/"星谷米游姬"/"xbgd"/"mwdx"），
+  码前缀本身即强识别词；放表尾，不影响既有游戏的判定顺序。
+- `watch_mihoyo.render` 无需改动：非主抓游戏自动按名称排序成大类（主抓三游戏之后、未识别之前）。
+- 新增 `test_detect_game_xbgd` / `test_render_other_known_game_category`（共 116 全过）。
+  原帖实测：识别为星布谷地、11 码全中，渲染为 `### 星布谷地（11）`。
