@@ -1,0 +1,64 @@
+name: 新格式演示推送（临时，用完即删）
+
+# 仅手动触发：用改动后的 render()+push() 发一份新格式演示日报。
+# 不抓取、不写状态、不影响定时任务。演示完成后本文件会被删除。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Shanghai
+
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 渲染并推送新格式演示
+        env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+        run: |
+          python - <<'PY'
+          import sys
+          sys.path.insert(0, "src")
+          import watch_mihoyo as w
+
+          def item(game, typ, title, n):
+              path = {"原神": "ys", "崩坏：星穹铁道": "sr", "绝区零": "zzz"}[game]
+              return {"post_id": str(n), "title": title, "type": typ, "type_id": 1,
+                      "game": game, "url": f"https://www.miyoushe.com/{path}/article/{n}",
+                      "summary": "", "created_at": n}
+
+          items = [
+              item("原神", "公告", "「地脉移涌」活动：「藏金之花」「启示之花」双倍掉落", 1),
+              item("原神", "资讯", "《原神》7.3版本「她所眷爱的世界」前瞻特别节目", 2),
+              item("原神", "资讯", "妮露生日快乐 | 没想到你一直记得我的喜好。", 3),
+              item("崩坏：星穹铁道", "公告", "4.7版本活动跃迁（其二）", 4),
+              item("崩坏：星穹铁道", "资讯", "新品预告 | 白厄1/7手办首发登场", 5),
+              item("绝区零", "公告", "3.4版本「丽都城募」说明", 6),
+              item("绝区零", "资讯", "绝区零 FES 2026 —— 圆满收官！！", 7),
+              item("绝区零", "资讯", "3.4版本「迷宫诡域」玩法更新介绍（上篇）", 8),
+          ]
+          src = "【V7.3前瞻】7.3前瞻300原石兑换码汇总（附国际服）"
+          codes = [
+              {"code": "她所眷爱的世界", "game": "原神", "region": "国服", "title": src, "url": "https://www.miyoushe.com/ys/article/80031893"},
+              {"code": "冰之女皇安娜丝塔夏", "game": "原神", "region": "国服", "title": src, "url": "https://www.miyoushe.com/ys/article/80031893"},
+              {"code": "冬宫侍影达妮卡", "game": "原神", "region": "国服", "title": src, "url": "https://www.miyoushe.com/ys/article/80031893"},
+              {"code": "THEWORLDSHELOVES", "game": "原神", "region": "国际服", "title": src, "url": "https://www.miyoushe.com/ys/article/80031893"},
+              {"code": "CRYOARCHONAFS", "game": "原神", "region": "国际服", "title": src, "url": "https://www.miyoushe.com/ys/article/80031893"},
+              {"code": "THEHEADMAID", "game": "原神", "region": "国际服", "title": src, "url": "https://www.miyoushe.com/ys/article/80031893"},
+              {"code": "XBGD666", "game": "星布谷地", "region": None, "title": "星布谷地公测兑换码汇总", "url": "https://www.miyoushe.com/ys/article/79976315"},
+              {"code": "MWDX1204", "game": "星布谷地", "region": None, "title": "星布谷地公测兑换码汇总", "url": "https://www.miyoushe.com/ys/article/79976315"},
+          ]
+          body = w.render(items, codes, "2026-12-07")
+          print(body)
+          ok = w.push("米游社福利日报 2026-12-07（新格式演示 · 数据为示例）", body)
+          print("push result:", ok)
+          sys.exit(0 if ok is True else 1)
+          PY
