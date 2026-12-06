@@ -14,6 +14,13 @@
    "score": 6,
    "url": "https://www.miyoushe.com/ys/article/79997300"
   },
+  "CUPTPL1204": {
+   "first_seen": "2026-12-07",
+   "game": "",
+   "region": "国际服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
+  },
   "DCCBCFF": {
    "first_seen": "2026-12-05",
    "game": "",
@@ -161,6 +168,27 @@
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79976315"
   },
+  "PTPL1204": {
+   "first_seen": "2026-12-07",
+   "game": "",
+   "region": "国际服",
+   "score": 4,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
+  },
+  "PTPL1204CHIITAN": {
+   "first_seen": "2026-12-07",
+   "game": "",
+   "region": "国际服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
+  },
+  "PTPL1204SMURFS": {
+   "first_seen": "2026-12-07",
+   "game": "",
+   "region": "国际服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
+  },
   "SERVER": {
    "first_seen": "2026-12-05",
    "game": "原神",
@@ -265,6 +293,13 @@
    "region": "国服",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/80031893"
+  },
+  "其余小礼物": {
+   "first_seen": "2026-12-07",
+   "game": "",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
   },
   "冬宫侍影达妮卡": {
    "first_seen": "2026-12-05",
@@ -1075,6 +1110,13 @@
    "posts": 2,
    "pushed": 1,
    "slot": "noon"
+  },
+  {
+   "at": "2026-12-07 01:51",
+   "codes": 5,
+   "posts": 0,
+   "pushed": 1,
+   "slot": "quiet"
   }
  ],
  "slots": {
