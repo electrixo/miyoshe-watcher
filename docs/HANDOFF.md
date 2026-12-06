@@ -421,3 +421,24 @@ theworldsheloves/cryoarchonafs/theheadmaid）没收到。**不是没抓到帖子
 **修复**：`pick_display(per_type=None)` 表示不限；main 里 `slot == "evening"` 时传 None，
 早/午报仍每类 3 条。晚报一次推完当天该类全部积压并登记，无 kept、不拖次日。
 新增 `test_pick_display_evening_unlimited` / `test_evening_digest_clears_all_backlog`（共 110 测试全过）。
+
+### 12.13 星布谷地 11 码汇总帖漏抓 + 三种误报（12-07）
+
+用户发现帖子 79976315（"共11个"兑换码汇总）只推了 4 个码，且含 GLOBAL/SERVER/"也会同步整理发布"误报。
+**两个真 bug**：
+
+1. **`content` 是 JSON 串**：`{"describe":"正文...","imgs":[...]}`。不解析的话，码前的字面 `\n`
+   被 `extract` 的 `upper()` 变成 `N` 粘到码上（`\nXBGD1204` → `NXBGD1204`），评分制又因
+   XBGD 非常见前缀、大小写混合而挡掉——11 个码只认出 3 个错误前缀的。
+   修复：`fetch_full_body` 检测 content 以 `{` 开头 → `json.loads` 取 `describe`、字面 `\n` 转真换行。
+2. **逐行裸列 + 7 位短码**：这些码最短 7 位（XBGD666），低于 `extract` 的 8 位门槛；
+   中文码在前瞻汇总帖里是"标题→隔一行说明→逐行码"，`extract_heading_codes` 遇说明行即停。
+   修复：新增 `extract_listing_codes`——"兑换码"引导行后，逐行裸取 6–32 位字母数字 /
+   4–12 字纯中文码，夹奖励说明行跳过（最多 2 行说明），话题标签结束。
+
+**误报清理**：`extract_cn_list` 把"…也会同步整理发布"切成码 → CN_BLOCK 补"也会/同步/整理/发布"等；
+`extract_hidden_ascii` 把"（Global Server）"当码 → ENGLISH_NOISE 补 global/server/亚服/欧服等。
+
+**验证**：真实帖 79976315 全 11 码、80031893 中英 6 码、80001567、79986028 均正确识别 0 误报；
+线上 `collect_codes` 命中 11/11、0 误报。新增 2 个回归测试（共 112 全过）。
+**注意**：XBGD666 / MWDX1204 此前不在 seen，修复后下次运行会作为新码补推给用户。

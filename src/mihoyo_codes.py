@@ -5,6 +5,7 @@
 按相关度排序、单页最多 10 条，拿不到严格时间序；用 fresh_hours 做新鲜度闸门。
 """
 
+import json
 import re
 import time
 import urllib.parse
@@ -116,7 +117,9 @@ CN_BLOCK = ("兑换码", "兑换", "礼包", "前瞻", "有效期", "截止", "�
             "点击", "游戏", "请", "账号", "入口", "方法", "步骤", "详情",
             "制作", "攻略", "支持", "三连", "一键", "如果", "帮助", "有所",
             # 富文本帖里"…兑换码和活动信息/各位旅行者提前点个关注…"被误切
-            "信息", "旅行者", "提前", "活动信息", "各位")
+            "信息", "旅行者", "提前", "活动信息", "各位",
+            # "兑换码有效期…也会同步整理发布"被误切成码
+            "也会", "同步", "整理", "发布", "再见", "下次")
 
 # 纯字母隐藏码（如 ifyouarereadingthis / creationnymph）：无任何形态规律，
 # 只能靠「隐藏/汇总/兑换码」强语境作闸门，再排除常见英文单词。
@@ -133,6 +136,7 @@ normal sentence real very really also still only even much many some any such in
 after before because while which who whom whose what why how where when daily weekly event
 class divider contenteditable image upload uploaded false true null miyoushe span style
 button src alt title width height placeholder https http baeddc
+global server asia europe america cn hk tw kr jp 亚服 美服 欧服 港澳台
 """.upper().split())
 
 
@@ -330,6 +334,49 @@ def extract_heading_codes(text):
     return hits
 
 
+def extract_listing_codes(text):
+    """抽取「兑换码汇总」帖中，引导行后逐行裸列的兑换码。
+
+    真实案例：
+    - 星布谷地汇总帖 79976315：「具体兑换码（可直接复制）：」后 11 个码独占一行、
+      夹着「奖励说明」行；码以非常见前缀 XBGD 开头、大小写混合、最短 7 位。
+    - 原神前瞻汇总帖 80031893：「国服前瞻兑换码（合计300原石）」标题后隔一行说明，
+      再逐行 3 个中文码；「国际服前瞻兑换码（Global Server）」后 3 个英文码。
+
+    在「兑换码引导 + 逐行裸列」的强语境下，6–32 位纯字母数字行或 4–12 字纯中文行
+    就是码。允许标题后跳过最多 2 行说明（超过则结束，避免吞进无关内容）。
+    """
+    hits, seen = [], set()
+    active, skipped = False, 0
+    for line in (text or "").split("\n"):
+        line = line.strip()
+        if "兑换码" in line and len(line) < 40:
+            active, skipped = True, 0
+            continue
+        if not active:
+            continue
+        if line.startswith("#"):           # 话题标签，列表结束
+            active = False
+            continue
+        if re.fullmatch(r"[A-Za-z0-9]{6,32}", line):
+            code = line.upper()
+            if code not in seen and code not in STOPWORDS:
+                seen.add(code)
+                hits.append(CodeHit(code, None, 5, ("兑换码引导逐行裸列",)))
+            skipped = 0
+            continue
+        if CN_TOKEN_RE.match(line) and not any(b in line for b in CN_BLOCK):
+            if line not in seen:
+                seen.add(line)
+                hits.append(CodeHit(line, "国服", 5, ("兑换码引导逐行中文码",)))
+            skipped = 0
+            continue
+        skipped += 1
+        if skipped > 2:                    # 说明行最多跳 2 行
+            active = False
+    return hits
+
+
 def extract_hidden_ascii(text):
     """抽取「隐藏兑换码汇总」类帖里的纯字母英文码。
 
@@ -356,6 +403,16 @@ def fetch_full_body(post_id):
         outer = (data.get("data") or {}).get("post") or {}
         post = outer.get("post") or outer   # 接口嵌套 data.post.post.content
         content = str(post.get("content") or "")
+        # 部分帖子的 content 是 JSON 字符串：{"describe":"正文...","imgs":[...]}。
+        # 不解析的话码前的字面 "\n" 会被 upper() 成 N 粘到码上（XBGD1204→NXBGD1204），
+        # 且 JSON 噪音会误报；解析出 describe 并把字面 \n 转成真换行。
+        if content.lstrip().startswith("{"):
+            try:
+                obj = json.loads(content)
+                if isinstance(obj, dict) and isinstance(obj.get("describe"), str):
+                    content = obj["describe"].replace("\\n", "\n")
+            except (ValueError, TypeError):
+                pass
         # 富文本 HTML：块级标签转换行（保留逐行结构），内联标签去掉、保留文本。
         # 不清洗会把 <span> 里的中文码漏掉、把 class/divider 等属性名当码。
         content = re.sub(r"</?(?:h[1-6]|p|div|br|li|tr)[^>]*>", "\n", content)
@@ -371,7 +428,7 @@ def find_codes(text):
     have = {h.code for h in hits}
     for hit in (extract_marked(text) + extract_bracketed(text)
                 + extract_cn_list(text) + extract_heading_codes(text)
-                + extract_hidden_ascii(text)):
+                + extract_listing_codes(text) + extract_hidden_ascii(text)):
         if hit.code not in have:
             have.add(hit.code)
             hits.append(hit)

@@ -104,6 +104,48 @@ class ExtractTests(unittest.TestCase):
         got = {h.code for h in c.find_codes(text)}
         self.assertEqual(got, {"冰之女皇安娜丝塔夏", "她所眷爱的世界", "冬宫侍影达妮卡"})
 
+    def test_listing_codes_from_json_body(self):
+        # 2026-12-07 真实帖子（米游社79976315）：content 是 JSON 串，
+        # 11 个兑换码逐行裸列、夹「奖励说明」行，大小写混合、7-12 位。
+        # 旧逻辑把字面 \n 的 n upper 成 N 粘到码上、评分制又挡住非常见前缀，只认出误报。
+        text = ("UID：100162012\n"
+                "具体兑换码（可直接复制）：\n"
+                "XBGD1204\n「奇物海哨×10」\n"
+                "XBGD1204CC\n「碎钱×100」\n"
+                "XBGD666\n「碎钱×50 碎木×3」\n"
+                "XBGDYYDS\n「头像」\n"
+                "XBGDmysGZ\n「头像」\n"
+                "XBGDbzYY\n「头像」\n"
+                "XBGDtapHP\n「头像」\n"
+                "XBGDhykbFX\n「头像」\n"
+                "XBGDwbTT\n「头像」\n"
+                "XBGD4399ICON\n「头像」\n"
+                "MWDX1204\n「小海哨×1」\n"
+                "#星布谷地 #星布谷地攻略\n")
+        got = [h.code for h in c.find_codes(text)]
+        expect = {"XBGD1204", "XBGD1204CC", "XBGD666", "XBGDYYDS", "XBGDMYSGZ",
+                  "XBGDBZYY", "XBGDTAPHP", "XBGDHYKBFX", "XBGDWBTT",
+                  "XBGD4399ICON", "MWDX1204"}
+        self.assertEqual(set(got) & expect, expect)   # 11 个全中
+        self.assertEqual(len(got), 11)                # 且无误报
+
+    def test_listing_codes_cn_and_intl_with_skip(self):
+        # 2026-12-07 真实帖子（米游社80031893）：标题引导后隔一行说明再列码，
+        # 中文码 + 英文码两段；GLOBAL/SERVER 与"...也会同步整理发布"不得误报。
+        text = ("国服前瞻兑换码（合计300原石）\n"
+                "本期前瞻共放出三组兑换码，合计可获得 300原石。三组口令如下：\n"
+                "她所眷爱的世界\n冰之女皇安娜丝塔夏\n冬宫侍影达妮卡\n"
+                "兑换码有效期截至 2026年12月7日 12:00（北京时间）。\n"
+                "国际服前瞻兑换码（Global Server）\n"
+                "在亚服、美服、欧服游玩的旅行者，可以使用下方三组英文口令：\n"
+                "THEWORLDSHELOVES\nCRYOARCHONAFS\nTHEHEADMAID\n"
+                "本次汇总就到这里~也会同步整理发布，大家下次再见噢~\n")
+        got = {h.code for h in c.find_codes(text)}
+        self.assertEqual(got, {
+            "她所眷爱的世界", "冰之女皇安娜丝塔夏", "冬宫侍影达妮卡",
+            "THEWORLDSHELOVES", "CRYOARCHONAFS", "THEHEADMAID",
+        })
+
     def test_heading_codes_reject_long_sentence(self):
         # 含"兑换码"的长正文句子不能当标题引导（否则误把后续普通短句当码）
         text = "我们会在12月4日晚上实时更新7.3版本前瞻的兑换码和活动信息，各位旅行者提前点个关注不要错过\n旅行者们要及时兑换哦\n"
