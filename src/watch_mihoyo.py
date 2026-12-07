@@ -386,15 +386,13 @@ def pick_display(push_items, per_type=PER_TYPE_LIMIT):
 GAME_ORDER = tuple(name for name, _ in GAMES.values())
 UNIDENTIFIED_GAME = "未识别游戏"
 
-# 游戏大类的 emoji 标识：在每个板块标题「上方」单独成一行作分隔条，
-# 让推送里各游戏板块一眼可辨（2026-12-07）。
-# 只覆盖主抓三游戏；其余游戏（星布谷地/未识别等）不加分隔条。
+# 游戏大类的 emoji 标识：加在游戏名前面（如 💬 原神），让各板块一眼可辨（2026-12-07）。
+# 只覆盖主抓三游戏；其余游戏（星布谷地/未识别等）沿用纯标题，不加符号。
 GAME_EMOJI = {
     "原神": "💬",
     "崩坏：星穹铁道": "🚂",
     "绝区零": "✈️",
 }
-GAME_BANNER_REPEAT = 4  # 分隔条的 emoji 个数
 
 
 def render(push_items, code_hits, today):
@@ -421,10 +419,6 @@ def render(push_items, code_hits, today):
         by_type = items_by_game.get(game) or {}
         total = len(codes) + sum(len(rows) for rows in by_type.values())
         icon = GAME_EMOJI.get(game)
-        # 每个游戏板块标题上方单独成一行 emoji 分隔条（2026-12-07 调整）：
-        # 视觉上先看到醒目的连续 emoji，再看到标题，板块边界一眼可辨。
-        if icon:
-            lines.append(icon * GAME_BANNER_REPEAT)
         lines.append(f"### {icon + ' ' if icon else ''}{game}（{total}）")
         if codes:
             lines.append(f"#### 兑换码（{len(codes)}）")
