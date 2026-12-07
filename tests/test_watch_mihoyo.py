@@ -138,7 +138,7 @@ class WantedTests(unittest.TestCase):
                               "url": "x", "summary": "", "created_at": n})
         shown, _ = w.pick_display(items)
         body = w.render(shown, [], "2026-12-02")
-        self.assertIn("### 原神（9）", body)
+        self.assertIn("### 💬 原神（9）", body)
         self.assertIn("#### 公告（3）", body)
         self.assertIn("#### 活动（3）", body)
         self.assertIn("#### 资讯（3）", body)
@@ -163,9 +163,9 @@ class WantedTests(unittest.TestCase):
              "title": "7.3前瞻300原石兑换码汇总", "url": "u1"},
         ]
         body = w.render(items, codes, "2026-12-07")
-        self.assertLess(body.index("### 原神（2）"), body.index("### 崩坏：星穹铁道（1）"))
-        self.assertLess(body.index("### 崩坏：星穹铁道（1）"), body.index("### 绝区零（1）"))
-        self.assertLess(body.index("### 绝区零（1）"), body.index("### 未识别游戏（1）"))
+        self.assertLess(body.index("### 💬 原神（2）"), body.index("### 🚂 崩坏：星穹铁道（1）"))
+        self.assertLess(body.index("### 🚂 崩坏：星穹铁道（1）"), body.index("### ✈️ 绝区零（1）"))
+        self.assertLess(body.index("### ✈️ 绝区零（1）"), body.index("### 未识别游戏（1）"))
         # 码在原神大类内、公告小类之前
         self.assertLess(body.index("#### 兑换码（1）"), body.index("#### 公告（1）"))
         self.assertIn("`THEHEADMAID` · 国际服", body)
@@ -183,7 +183,7 @@ class WantedTests(unittest.TestCase):
                   "game": "绝区零", "url": "x", "summary": "", "created_at": 1}]
         body = w.render(items, codes, "2026-12-07")
         self.assertIn("### 星布谷地（1）", body)
-        self.assertLess(body.index("### 绝区零（1）"), body.index("### 星布谷地（1）"))
+        self.assertLess(body.index("### ✈️ 绝区零（1）"), body.index("### 星布谷地（1）"))
         self.assertLess(body.index("### 星布谷地（1）"), body.index("### 未识别游戏（1）"))
 
     def test_render_does_not_truncate(self):
