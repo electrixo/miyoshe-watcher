@@ -35,6 +35,13 @@
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79976315"
   },
+  "EB6BZW2FK4YV": {
+   "first_seen": "2026-12-07",
+   "game": "星布谷地",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
+  },
   "GLOBAL": {
    "first_seen": "2026-12-05",
    "game": "原神",
@@ -182,6 +189,20 @@
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/80072004"
   },
+  "PTPL1204COZY": {
+   "first_seen": "2026-12-07",
+   "game": "星布谷地",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
+  },
+  "PTPL1204MUFFIN": {
+   "first_seen": "2026-12-07",
+   "game": "星布谷地",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
+  },
   "PTPL1204SMURFS": {
    "first_seen": "2026-12-07",
    "game": "",
@@ -244,6 +265,13 @@
    "region": "",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79908349"
+  },
+  "XBGD666": {
+   "first_seen": "2026-12-07",
+   "game": "星布谷地",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/80072004"
   },
   "XBGDBZYY": {
    "first_seen": "2026-12-02",
@@ -1114,6 +1142,13 @@
   {
    "at": "2026-12-07 01:51",
    "codes": 5,
+   "posts": 0,
+   "pushed": 1,
+   "slot": "quiet"
+  },
+  {
+   "at": "2026-12-07 08:12",
+   "codes": 4,
    "posts": 0,
    "pushed": 1,
    "slot": "quiet"
