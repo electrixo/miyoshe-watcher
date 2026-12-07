@@ -144,9 +144,8 @@ class WantedTests(unittest.TestCase):
         self.assertIn("#### 资讯（3）", body)
         self.assertNotIn("标题公告0", body)   # 最旧的没被 pick
         self.assertIn("标题公告3", body)      # 最新的被 pick 并展示
-        # 2026-12-07：主抓三游戏在标题上方有独立成行的 emoji 分隔条
-        self.assertIn("💬💬💬💬\n### 💬 原神（9）", body)
-        self.assertNotIn("🚂🚂🚂🚂", body)     # 未出现的游戏不渲染分隔条
+        # 2026-12-07：emoji 加在游戏名前面（标题内），不加独立分隔条
+        self.assertNotIn("💬💬💬💬", body)
 
     def test_render_game_order_and_code_grouping(self):
         # 多游戏混排：按 GAMES 声明序（原神→星铁→绝区零）分大类，码归进对应游戏，
