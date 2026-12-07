@@ -386,7 +386,7 @@ def pick_display(push_items, per_type=PER_TYPE_LIMIT):
 GAME_ORDER = tuple(name for name, _ in GAMES.values())
 UNIDENTIFIED_GAME = "未识别游戏"
 
-# 游戏大类的 emoji 标识：加在游戏名前面（如 💬 原神），让各板块一眼可辨（2026-12-07）。
+# 游戏大类的 emoji 标识：游戏名前后各加一个（如 💬 原神（2）💬），让各板块一眼可辨（2026-12-07）。
 # 只覆盖主抓三游戏；其余游戏（星布谷地/未识别等）沿用纯标题，不加符号。
 GAME_EMOJI = {
     "原神": "💬",
@@ -419,7 +419,7 @@ def render(push_items, code_hits, today):
         by_type = items_by_game.get(game) or {}
         total = len(codes) + sum(len(rows) for rows in by_type.values())
         icon = GAME_EMOJI.get(game)
-        lines.append(f"### {icon + ' ' if icon else ''}{game}（{total}）")
+        lines.append(f"### {icon + ' ' if icon else ''}{game}（{total}）{icon or ''}")
         if codes:
             lines.append(f"#### 兑换码（{len(codes)}）")
             for hit in codes:
