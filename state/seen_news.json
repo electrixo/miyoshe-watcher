@@ -280,9 +280,23 @@
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79884348"
   },
+  "XBGDDYHAO": {
+   "first_seen": "2026-12-08",
+   "game": "星布谷地",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79884348"
+  },
   "XBGDHYKBFX": {
    "first_seen": "2026-12-02",
    "game": "",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79884348"
+  },
+  "XBGDKLXHS": {
+   "first_seen": "2026-12-08",
+   "game": "星布谷地",
    "region": "",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79884348"
@@ -865,6 +879,38 @@
    "published": "2026-12-07 18:01",
    "pushed": "2026-12-08 09:00",
    "type": "资讯"
+  },
+  {
+   "game": "原神",
+   "minutes": 247,
+   "publish_hour": 12,
+   "published": "2026-12-08 12:04",
+   "pushed": "2026-12-08 16:11",
+   "type": "活动"
+  },
+  {
+   "game": "原神",
+   "minutes": 246,
+   "publish_hour": 12,
+   "published": "2026-12-08 12:05",
+   "pushed": "2026-12-08 16:11",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 251,
+   "publish_hour": 12,
+   "published": "2026-12-08 12:00",
+   "pushed": "2026-12-08 16:11",
+   "type": "资讯"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 251,
+   "publish_hour": 12,
+   "published": "2026-12-08 12:00",
+   "pushed": "2026-12-08 16:11",
+   "type": "资讯"
   }
  ],
  "posts": {
@@ -1108,7 +1154,11 @@
   "80089018": "2026-12-07",
   "80091547": "2026-12-08",
   "80095011": "2026-12-08",
-  "80095036": "2026-12-08"
+  "80095036": "2026-12-08",
+  "80111569": "2026-12-08",
+  "80111584": "2026-12-08",
+  "80111659": "2026-12-08",
+  "80111672": "2026-12-08"
  },
  "runs": [
   {
@@ -1229,11 +1279,19 @@
    "posts": 3,
    "pushed": 1,
    "slot": "morning"
+  },
+  {
+   "at": "2026-12-08 16:11",
+   "codes": 2,
+   "posts": 4,
+   "pushed": 1,
+   "secs": 51.4,
+   "slot": "noon"
   }
  ],
  "slots": {
   "evening": "2026-12-05",
   "morning": "2026-12-08",
-  "noon": "2026-12-07"
+  "noon": "2026-12-08"
  }
 }
