@@ -113,18 +113,30 @@ def fetch_list(gid, typ, page_size=PAGE_SIZE):
     return items
 
 
-def collect(page_size=PAGE_SIZE):
-    """拉全部游戏 × 全部类型；单体失败只降级，不影响其它。"""
+def collect(page_size=PAGE_SIZE, risk=None):
+    """拉全部游戏 × 全部类型；单体失败只降级，不影响其它。
+
+    risk 可选：传入 list 则记录每个失败源的 retcode（风控/异常统计用）。
+    """
     items, failures, total = {}, 0, 0
     for gid in GAMES:
         for typ in TYPES:
             total += 1
+            src = f"{GAMES[gid][0]}/{TYPES[typ]}"
             try:
-                for item in fetch_list(gid, typ, page_size):
+                batch = fetch_list(gid, typ, page_size)
+                if len(batch) >= page_size:
+                    log(f"[WARN] {src} 返回 {len(batch)} 条 = page_size({page_size})，可能漏掉更早内容")
+                for item in batch:
                     items.setdefault(item["post_id"], item)
             except Exception as e:
                 failures += 1
-                log(f"[WARN] {GAMES[gid][0]} {TYPES[typ]} 拉取失败：{e}")
+                m = re.search(r"retcode=(-?\d+)", str(e))
+                if risk is not None:
+                    risk.append({"source": src,
+                                 "retcode": int(m.group(1)) if m else None,
+                                 "msg": str(e)[:160]})
+                log(f"[WARN] {src} 拉取失败：{e}")
             time.sleep(PAUSE_SECONDS)
     return list(items.values()), failures, total
 
@@ -155,7 +167,7 @@ def load_seen():
                     seen["meta"] = dict(data["meta"])
                 if isinstance(data.get("slots"), dict):
                     seen["slots"] = dict(data["slots"])
-                for key in ("runs", "coverage"):
+                for key in ("runs", "coverage", "risk"):
                     if isinstance(data.get(key), list):
                         seen[key] = list(data[key])
                 return seen, False
@@ -232,7 +244,7 @@ def prune_seen(seen, keep_days=KEEP_DAYS):
         del seen["codes"][code]
     removed = len(old_posts) + len(old_codes)
     # 运行/覆盖记录按日期同样滚动清理，避免状态文件无限增长
-    for key, field in (("runs", "at"), ("coverage", "published")):
+    for key, field in (("runs", "at"), ("coverage", "published"), ("risk", "at")):
         rows = seen.get(key)
         if isinstance(rows, list):
             kept = [r for r in rows if isinstance(r, dict)
@@ -242,7 +254,7 @@ def prune_seen(seen, keep_days=KEEP_DAYS):
     return removed
 
 
-def record_run(seen, slot, pushed, posts, codes, now=None):
+def record_run(seen, slot, pushed, posts, codes, now=None, secs=0):
     """登记本轮运行的到达信息，供 --report 统计派发与槽覆盖。"""
     now = time.time() if now is None else now
     seen.setdefault("runs", []).append({
@@ -251,6 +263,7 @@ def record_run(seen, slot, pushed, posts, codes, now=None):
         "pushed": 1 if pushed else 0,
         "posts": int(posts),
         "codes": int(codes),
+        "secs": round(float(secs), 1),
     })
 
 
@@ -293,10 +306,25 @@ def report(seen, days=REPORT_DAYS, now=None):
         per_day.setdefault(str(run["at"])[:10], set()).add(run.get("slot") or "quiet")
     lines.append(f"- 运行 **{len(runs)}** 次，覆盖 **{len(per_day)}** 天，"
                  f"日均 **{len(runs) / len(per_day):.1f}** 次")
+    secs_vals = [float(r["secs"]) for r in runs if r.get("secs")]
+    if secs_vals:
+        lines.append(f"- 有耗时记录 {len(secs_vals)}/{len(runs)} 轮：均值 "
+                     f"**{sum(secs_vals)/len(secs_vals):.1f}s**，"
+                     f"最大 **{max(secs_vals):.1f}s**")
     for slot, label in (("morning", "早报"), ("noon", "午报"),
                         ("evening", "晚报"), ("quiet", "夜间静默")):
         hit = sum(1 for slots in per_day.values() if slot in slots)
         lines.append(f"- {label}槽有运行：{hit}/{len(per_day)} 天")
+
+    risk = [r for r in (seen.get("risk") or [])
+            if isinstance(r, dict) and str(r.get("at") or "")[:10] >= cutoff]
+    if risk:
+        cnt = {}
+        for r in risk:
+            k = str(r.get("retcode"))
+            cnt[k] = cnt.get(k, 0) + 1
+        parts = [f"retcode={k}×{v}" for k, v in sorted(cnt.items(), key=lambda x: -x[1])]
+        lines.append(f"- 风控/请求异常（近 {days} 天）：" + "，".join(parts))
 
     if not cov:
         lines.append("")
@@ -480,6 +508,17 @@ def push(title, body):
 
 
 def main(argv):
+    """计时包装：统一输出每轮总耗时（--report/--test-push 是纯工具，不计）。"""
+    t0 = time.time()
+    try:
+        return _run(argv)
+    finally:
+        if "--report" not in argv and "--test-push" not in argv:
+            log(f"[耗时] 本轮总计 {time.time() - t0:.1f}s")
+
+
+def _run(argv):
+    t_start = time.time()
     dry = "--dry-run" in argv
     force_seed = "--seed" in argv
     codes_only = "--codes-only" in argv
@@ -513,11 +552,15 @@ def main(argv):
             log("未配置 PUSHPLUS_TOKEN，无法测试推送")
         return 1
 
+    risk = []
     if codes_only:
         items, news_failures, news_total = [], 0, 0
     else:
-        items, news_failures, news_total = collect(page_size)
-    code_hits, code_failures, code_total = mihoyo_codes.collect_codes()
+        items, news_failures, news_total = collect(page_size, risk)
+    t_after_news = time.time()
+    code_hits, code_failures, code_total = mihoyo_codes.collect_codes(risk=risk)
+    log(f"[耗时] 资讯抓取 {t_after_news - t_start:.1f}s / "
+        f"码搜索 {time.time() - t_after_news:.1f}s")
     failures = news_failures + code_failures
     total = news_total + code_total
     if news_total and news_failures == news_total:
@@ -540,6 +583,9 @@ def main(argv):
             log(f"[WARN] 评论区取码跳过：{type(e).__name__}: {e}")
 
     seen, first_run = load_seen()
+    if risk:
+        stamp = time.strftime("%Y-%m-%d %H:%M")
+        seen.setdefault("risk", []).extend(dict(r, at=stamp) for r in risk)
     slots = seen.setdefault("slots", {})
     slot, slot_label = current_slot()
     quiet = slot is None
@@ -550,6 +596,8 @@ def main(argv):
         log(f"[槽] {slot_label}（{slot}）今天已推送={slot_done}")
     new_items, push_items = select_new(items, seen)
     new_hits = select_new_codes(code_hits, seen)
+    log(f"[漏斗] 资讯 抓取{len(items)}/新{len(new_items)}/重复{len(items)-len(new_items)}；"
+        f"码 候选{len(code_hits)}/新{len(new_hits)}/重复{len(code_hits)-len(new_hits)}")
 
     if first_run or force_seed:
         if dry:
@@ -575,7 +623,7 @@ def main(argv):
         log(f"[码] 本轮未发现新兑换码（候选 {len(code_hits)} 个）")
 
     if not new_items and not new_hits:
-        record_run(seen, slot, 0, 0, 0)
+        record_run(seen, slot, 0, 0, 0, secs=time.time() - t_start)
         if not dry:
             prune_seen(seen)
             save_seen(seen)
@@ -608,7 +656,8 @@ def main(argv):
         log(f"[槽] {why}，{len(push_items)} 条资讯 + {len(new_hits)} 个码留到下一槽")
         mark_seen(seen, new_items, [], today,
                   keep_posts=[i["post_id"] for i in push_items])
-        record_run(seen, slot, 0, len(push_items), len(new_hits))
+        record_run(seen, slot, 0, len(push_items), len(new_hits),
+                   secs=time.time() - t_start)
         if not dry:
             prune_seen(seen)
             save_seen(seen)
@@ -656,12 +705,13 @@ def main(argv):
         mark_seen(seen, new_items, new_hits, today, keep_posts=kept_ids)
         slots[slot] = today
         seen.setdefault("coverage", []).extend(entries)
-        record_run(seen, slot, 1, len(shown_items), len(new_hits))
+        record_run(seen, slot, 1, len(shown_items), len(new_hits),
+                   secs=time.time() - t_start)
     else:
         # 只推了新码：资讯仍留给下一槽
         mark_seen(seen, new_items, new_hits, today,
                   keep_posts=[i["post_id"] for i in push_items])
-        record_run(seen, slot, 1, 0, len(new_hits))
+        record_run(seen, slot, 1, 0, len(new_hits), secs=time.time() - t_start)
     prune_seen(seen)
     save_seen(seen)
     return 0 if failures < total else 1
