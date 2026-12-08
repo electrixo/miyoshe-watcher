@@ -229,6 +229,30 @@ class CollectTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 w.fetch_list("6", 1)
 
+    def test_collect_records_failure_retcode(self):
+        # 风控观测：资讯拉取失败时把 retcode 记进 risk
+        def failing(url):
+            if "type=3" in url:
+                raise RuntimeError("getNewsList gid=6 type=3 retcode=1034 captcha")
+            return router(url)
+        risk = []
+        with mock.patch.object(w, "http_json", side_effect=failing), \
+                mock.patch.object(w.time, "sleep", lambda *_: None):
+            w.collect(page_size=3, risk=risk)
+        self.assertEqual(len(risk), 3)          # 3 个游戏各一个 type=3 失败
+        self.assertTrue(all(r["retcode"] == 1034 for r in risk))
+        self.assertTrue(all(r["source"].endswith("资讯") for r in risk))
+
+    def test_page_size_full_warns(self):
+        # page_size 打满时提示可能漏内容（fixture 每类条数可能 < 3，这里用返回值可控的 mock）
+        full = [item(f"p{n}") for n in range(3)]
+        with mock.patch.object(w, "fetch_list", return_value=full), \
+                mock.patch.object(w.time, "sleep", lambda *_: None):
+            out = StringIO()
+            with redirect_stdout(out):
+                w.collect(page_size=3)
+        self.assertIn("page_size(3)，可能漏掉更早内容", out.getvalue())
+
 
 class SelectNewTests(unittest.TestCase):
     def test_all_new_items_are_pushable(self):
@@ -607,6 +631,33 @@ class MainTests(unittest.TestCase):
         sleeper.assert_not_called()
         self.assertEqual(self.pushed, [])
 
+    def test_funnel_and_elapsed_logged(self):
+        self.run_main([item("1001")])                     # seed
+        self.out = StringIO()
+        self.run_main([item("1001"), item("2001", title="新帖")])
+        out = self.out.getvalue()
+        self.assertIn("[漏斗]", out)                      # 去重漏斗
+        self.assertIn("抓取2/新1/重复1", out)             # 2 条抓取：1001 重复、2001 新
+        self.assertIn("[耗时]", out)                      # 分段 + 总计耗时
+        self.assertIn("本轮总计", out)
+
+    def test_risk_recorded_and_run_has_secs(self):
+        def failing(url):
+            if "type=1" in url:
+                raise RuntimeError("getNewsList retcode=1034 captcha")
+            return {"retcode": 0, "data": {"list": []}}   # 其余类型返回空
+        self.run_main([item("1001")])                     # seed（run_main 会 mock collect）
+        self.out = StringIO()
+        # 不走 run_main：真实 collect + mock http_json，验证 risk 写盘链路
+        with mock.patch.object(w, "http_json", side_effect=failing), \
+                mock.patch.object(w.mihoyo_codes, "collect_codes", return_value=([], 0, 0)), \
+                mock.patch.object(w.time, "sleep", lambda *_: None), \
+                redirect_stdout(self.out):
+            w.main([])
+        seen, _ = w.load_seen()
+        self.assertTrue(any(r.get("retcode") == 1034 for r in seen.get("risk", [])))
+        self.assertIn("secs", seen["runs"][-1])
+
     def test_run_and_coverage_recorded(self):
         self.run_main([item("1001")])                     # seed 不登记运行
         created = int(time.time()) - 3600
@@ -654,6 +705,22 @@ class ReportTests(unittest.TestCase):
         self.assertIn("12 点批", text)
         self.assertIn("2h05m", text)
         self.assertIn("18 点批", text)
+
+    def test_report_shows_elapsed_and_risk(self):
+        today = time.strftime("%Y-%m-%d", time.localtime())
+        seen = {
+            "posts": {}, "codes": {},
+            "runs": [{"at": f"{today} 12:00", "slot": "noon", "pushed": 1,
+                      "posts": 2, "codes": 0, "secs": 123.5}],
+            "coverage": [],
+            "risk": [{"at": f"{today} 12:00", "source": "原神/资讯",
+                      "retcode": 1034, "msg": "captcha"}],
+        }
+        text = w.report(seen)
+        self.assertIn("耗时记录 1/1 轮", text)
+        self.assertIn("123.5s", text)
+        self.assertIn("风控/请求异常", text)
+        self.assertIn("retcode=1034", text)
 
 
 class PushResultTests(unittest.TestCase):
