@@ -64,6 +64,10 @@ def search_post_ids(keywords=None, size=SEARCH_SIZE):
         except Exception as e:
             _log(f"[WARN] 评论源搜索 {kw!r} 失败：{e}")
             continue
+        # 潜伏 bug（2026-12-08，暂不修）：搜索接口实际返回键是 "posts"，
+        # 这里误用 "list" → 恒为空 → 评论区搜索源永远拿到 0 个帖子。
+        # 该模块默认关闭（MIHOYO_COMMENTS=1 才启用），线上无影响；
+        # 将来启用前须把 "list" 改为 "posts" 并实测三条候选评论路径的返回结构。
         for w in (data.get("data") or {}).get("list") or []:
             pid = str((w.get("post") or {}).get("post_id") or "")
             if pid and pid not in seen:
