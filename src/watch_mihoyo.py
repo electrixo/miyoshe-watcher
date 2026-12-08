@@ -62,6 +62,17 @@ PAUSE_SECONDS = 0.3
 TAG_RE = re.compile(r"<[^>]+>")
 
 
+class ApiError(RuntimeError):
+    """接口返回非零 retcode。带结构化 retcode 属性，供风控统计直接读取。
+
+    2026-12-08：此前把 retcode 拼进异常字符串、再由 collect 用正则抠回，
+    属于「编码→字符串→解码」的往返；改为异常自带属性，调用方只读属性。
+    """
+    def __init__(self, msg, retcode=None):
+        super().__init__(msg)
+        self.retcode = retcode
+
+
 def log(msg):
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
@@ -101,9 +112,10 @@ def fetch_list(gid, typ, page_size=PAGE_SIZE):
     query = "client_type=4&gids={}&page_size={}&type={}".format(gid, page_size, typ)
     data = http_json(NEWS_URL + "?" + query)
     if data.get("retcode") != 0:
-        raise RuntimeError(
+        raise ApiError(
             f"getNewsList gid={gid} type={typ} retcode={data.get('retcode')} "
-            f"{data.get('message')}"
+            f"{data.get('message')}",
+            retcode=data.get("retcode"),
         )
     items = []
     for raw in (data.get("data") or {}).get("list") or []:
@@ -131,10 +143,10 @@ def collect(page_size=PAGE_SIZE, risk=None):
                     items.setdefault(item["post_id"], item)
             except Exception as e:
                 failures += 1
-                m = re.search(r"retcode=(-?\d+)", str(e))
+                # 结构化读取：ApiError 自带 retcode；HTTP 层异常无 retcode → None
                 if risk is not None:
                     risk.append({"source": src,
-                                 "retcode": int(m.group(1)) if m else None,
+                                 "retcode": getattr(e, "retcode", None),
                                  "msg": str(e)[:160]})
                 log(f"[WARN] {src} 拉取失败：{e}")
             time.sleep(PAUSE_SECONDS)
@@ -511,14 +523,13 @@ def main(argv):
     """计时包装：统一输出每轮总耗时（--report/--test-push 是纯工具，不计）。"""
     t0 = time.time()
     try:
-        return _run(argv)
+        return _run(argv, t0)
     finally:
         if "--report" not in argv and "--test-push" not in argv:
             log(f"[耗时] 本轮总计 {time.time() - t0:.1f}s")
 
 
-def _run(argv):
-    t_start = time.time()
+def _run(argv, t0):
     dry = "--dry-run" in argv
     force_seed = "--seed" in argv
     codes_only = "--codes-only" in argv
@@ -559,7 +570,7 @@ def _run(argv):
         items, news_failures, news_total = collect(page_size, risk)
     t_after_news = time.time()
     code_hits, code_failures, code_total = mihoyo_codes.collect_codes(risk=risk)
-    log(f"[耗时] 资讯抓取 {t_after_news - t_start:.1f}s / "
+    log(f"[耗时] 资讯抓取 {t_after_news - t0:.1f}s / "
         f"码搜索 {time.time() - t_after_news:.1f}s")
     failures = news_failures + code_failures
     total = news_total + code_total
@@ -570,8 +581,12 @@ def _run(argv):
     if failures:
         log(f"[WARN] 本轮有 {failures}/{total} 个请求失败")
 
-    # 评论区取码：默认关闭（接口需 DS 签名、协议可能变动）。设 MIHOYO_COMMENTS=1 开启。
-    # 失败只记 WARN，绝不影响正文抓码主流程。
+    # 评论区取码：保持默认关闭，不要开启（2026-12-08）。
+    # 潜伏 bug：mihoyo_comments.search_post_ids() 解析搜索接口用了 data["list"]，
+    # 但该接口实际返回的键是 "posts"（同项目 collect_codes 用的就是 posts），
+    # "list" 恒为空 → 即使设 MIHOYO_COMMENTS=1 也永远搜到 0 个帖子，整条旁路静默失效。
+    # 本次按用户要求「先关闭、代码旁加注释」，不修 bug；将来要启用须先把 list 改为 posts
+    # 并实测评论区接口（三条候选路径返回结构可能不同）。失败只记 WARN，不影响正文抓码。
     if os.environ.get("MIHOYO_COMMENTS") == "1":
         try:
             import mihoyo_comments
@@ -623,7 +638,7 @@ def _run(argv):
         log(f"[码] 本轮未发现新兑换码（候选 {len(code_hits)} 个）")
 
     if not new_items and not new_hits:
-        record_run(seen, slot, 0, 0, 0, secs=time.time() - t_start)
+        record_run(seen, slot, 0, 0, 0, secs=time.time() - t0)
         if not dry:
             prune_seen(seen)
             save_seen(seen)
@@ -657,7 +672,7 @@ def _run(argv):
         mark_seen(seen, new_items, [], today,
                   keep_posts=[i["post_id"] for i in push_items])
         record_run(seen, slot, 0, len(push_items), len(new_hits),
-                   secs=time.time() - t_start)
+                   secs=time.time() - t0)
         if not dry:
             prune_seen(seen)
             save_seen(seen)
@@ -706,12 +721,12 @@ def _run(argv):
         slots[slot] = today
         seen.setdefault("coverage", []).extend(entries)
         record_run(seen, slot, 1, len(shown_items), len(new_hits),
-                   secs=time.time() - t_start)
+                   secs=time.time() - t0)
     else:
         # 只推了新码：资讯仍留给下一槽
         mark_seen(seen, new_items, new_hits, today,
                   keep_posts=[i["post_id"] for i in push_items])
-        record_run(seen, slot, 1, 0, len(new_hits), secs=time.time() - t_start)
+        record_run(seen, slot, 1, 0, len(new_hits), secs=time.time() - t0)
     prune_seen(seen)
     save_seen(seen)
     return 0 if failures < total else 1
