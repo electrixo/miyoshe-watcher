@@ -455,8 +455,11 @@ def find_codes(text):
 
 
 def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
-                  fresh_hours=FRESH_HOURS, exclude=None):
-    """返回 (hits, 失败请求数, 总请求数)。单个关键词失败只降级。"""
+                  fresh_hours=FRESH_HOURS, exclude=None, risk=None):
+    """返回 (hits, 失败请求数, 总请求数)。单个关键词失败只降级。
+
+    risk 可选：传入 list 则记录每个失败关键词的 retcode（风控/异常统计用）。
+    """
     now = time.time() if now is None else now
     cutoff = now - fresh_hours * 3600
     excluded = {str(g).strip() for g in (exclude or DEFAULT_EXCLUDE)}
@@ -471,12 +474,19 @@ def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
             data = http_json(SEARCH_API + "?" + query)
         except Exception as e:
             failures += 1
+            if risk is not None:
+                risk.append({"source": f"搜索({keyword})", "retcode": None,
+                             "msg": str(e)[:160]})
             print(time.strftime("%H:%M:%S"), f"[WARN] 搜索 {keyword!r} 失败：{e}", flush=True)
             time.sleep(PAUSE_SECONDS)
             continue
 
         if data.get("retcode") != 0:
             failures += 1
+            if risk is not None:
+                risk.append({"source": f"搜索({keyword})",
+                             "retcode": data.get("retcode"),
+                             "msg": str(data.get("message"))[:160]})
             print(time.strftime("%H:%M:%S"),
                   f"[WARN] 搜索 {keyword!r} retcode={data.get('retcode')} {data.get('message')}",
                   flush=True)
