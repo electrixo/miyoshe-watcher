@@ -226,14 +226,16 @@ class CollectTests(unittest.TestCase):
 
     def test_nonzero_retcode_raises(self):
         with mock.patch.object(w, "http_json", return_value={"retcode": 1034, "message": "captcha"}):
-            with self.assertRaises(RuntimeError):
+            with self.assertRaises(RuntimeError) as ctx:
                 w.fetch_list("6", 1)
+        # R2：异常自带结构化 retcode，无需从字符串解析
+        self.assertEqual(ctx.exception.retcode, 1034)
 
     def test_collect_records_failure_retcode(self):
         # 风控观测：资讯拉取失败时把 retcode 记进 risk
         def failing(url):
             if "type=3" in url:
-                raise RuntimeError("getNewsList gid=6 type=3 retcode=1034 captcha")
+                raise w.ApiError("getNewsList gid=6 type=3 captcha", retcode=1034)
             return router(url)
         risk = []
         with mock.patch.object(w, "http_json", side_effect=failing), \
@@ -242,6 +244,22 @@ class CollectTests(unittest.TestCase):
         self.assertEqual(len(risk), 3)          # 3 个游戏各一个 type=3 失败
         self.assertTrue(all(r["retcode"] == 1034 for r in risk))
         self.assertTrue(all(r["source"].endswith("资讯") for r in risk))
+
+    def test_risk_http_error_has_no_retcode(self):
+        # R2：HTTP 层异常不是 ApiError → retcode 记 None；ApiError → 记属性值
+        def failing(url):
+            if "gids=2" in url and "type=1" in url:
+                raise w.ApiError("接口风控", retcode=1034)
+            if "gids=6" in url and "type=1" in url:
+                raise RuntimeError("GET 失败：timeout")   # 无 retcode 属性
+            return {"retcode": 0, "data": {"list": []}}
+        risk = []
+        with mock.patch.object(w, "http_json", side_effect=failing), \
+                mock.patch.object(w.time, "sleep", lambda *_: None):
+            w.collect(page_size=3, risk=risk)
+        codes = [r["retcode"] for r in risk]
+        self.assertIn(1034, codes)
+        self.assertIn(None, codes)
 
     def test_page_size_full_warns(self):
         # page_size 打满时提示可能漏内容（fixture 每类条数可能 < 3，这里用返回值可控的 mock）
@@ -644,7 +662,7 @@ class MainTests(unittest.TestCase):
     def test_risk_recorded_and_run_has_secs(self):
         def failing(url):
             if "type=1" in url:
-                raise RuntimeError("getNewsList retcode=1034 captcha")
+                raise w.ApiError("getNewsList captcha", retcode=1034)
             return {"retcode": 0, "data": {"list": []}}   # 其余类型返回空
         self.run_main([item("1001")])                     # seed（run_main 会 mock collect）
         self.out = StringIO()
