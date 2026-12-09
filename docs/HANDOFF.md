@@ -546,3 +546,22 @@ URL 沿用 `GAME_PATH` 的 "ys" 回退（/ys/article/79976315 实测可访问）
 - 测试改为：`test_avatar_only_sends_single_avatar_message`（只有头像一条）、
   `test_avatar_and_code_merge_one_instant_news_to_digest`（合并即时+资讯日报不重复）、
   夜间等待醒来后推两条。共 133 全过。
+
+### 12.20 晚报兜底汇总当天码头像（12-10）
+
+用户澄清：要的是原「方式 C」的兜底语义——当天即时推过的码头像，晚报再汇总一次，
+避免即时消息没留意看。但**只在晚报带**（早/午报不重复）。
+
+**实现**（不做三态，二态+当天清单即可）：
+- seen 加 `recap`：`{日期: {codes: {code: {game,region,title,url}}, avatars: {pid: {...}}}}`，
+  只保留当天。即时推送成功后 `record_recap` 记入（本轮推送的码头像详情）。
+- `recap_for_render(recap, today)` 转成 render 可直接用的 (code_hits, avatar_alerts)。
+- 晚报构造日报时：取当天 recap **+ 本轮即将推的 new_hits/new_avatars**（时序上本轮
+  登记在推送之后，故需预判补上），通过 `render(shown, extra_codes, today, extra_avatars)`
+  并进日报的游戏大类小类；标题加「N 条今日提醒」。早/午报 extra 为空，行为不变。
+- 三态没必要：推送失败已有「不登记、下轮重推」；「推送成功但没看到」三态也解决不了，
+  晚报汇总才是兜底。
+
+测试：`StateTests` 2 个（record_recap 只留当天/不覆盖，recap_for_render 形状）+
+MainTests 1 个（午报即时推→晚报无新码头像仍汇总出当天码头像，标题带「今日提醒」）。
+共 136 全过。

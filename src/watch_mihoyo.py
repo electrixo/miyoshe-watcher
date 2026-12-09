@@ -191,6 +191,8 @@ def load_seen():
                         seen[key] = list(data[key])
                 if isinstance(data.get("avatars"), dict):
                     seen["avatars"] = dict(data["avatars"])
+                if isinstance(data.get("recap"), dict):
+                    seen["recap"] = dict(data["recap"])
                 return seen, False
             return {"posts": dict(data), "codes": {}}, False
     except Exception:
@@ -441,6 +443,36 @@ def mark_avatars_seen(seen, alerts, today):
     bucket = seen.setdefault("avatars", {})
     for a in alerts:
         bucket[a["post_id"]] = today
+
+
+def record_recap(seen, hits, avatars, today):
+    """把当天即时推过的码头像记入 recap，供晚报兜底汇总。
+
+    结构与 seen.codes/avatars 一致，但按日期分组、保留渲染所需的标题/URL/区域。
+    """
+    recap = seen.setdefault("recap", {})
+    day = recap.setdefault(today, {"codes": {}, "avatars": {}})
+    for h in hits or ():
+        day["codes"].setdefault(h["code"], {
+            "game": h.get("game") or "", "region": h.get("region") or "",
+            "title": h.get("title") or "", "url": h.get("url") or "",
+        })
+    for a in avatars or ():
+        day["avatars"].setdefault(a["post_id"], {
+            "game": a.get("game") or "", "title": a.get("title") or "",
+            "url": a.get("url") or "",
+        })
+    # 只保留当天（晚报汇总用），避免状态无限增长
+    for old in [d for d in recap if d != today]:
+        del recap[old]
+
+
+def recap_for_render(recap, today):
+    """把 recap[today] 转成 render 可直接用的 (code_hits, avatar_alerts)。"""
+    day = (recap or {}).get(today) or {}
+    codes = [dict(v, code=code) for code, v in (day.get("codes") or {}).items()]
+    avatars = [dict(v, post_id=pid) for pid, v in (day.get("avatars") or {}).items()]
+    return codes, avatars
 
 
 def render_avatars(alerts, today):
@@ -810,16 +842,27 @@ def _run(argv, t0):
         else:
             instant_title = f"米游社新兑换码 {today}（{len(new_hits)}）"
 
-    # ---- 日报消息：资讯独立，不再重复码头像 ----
+    # ---- 日报消息：资讯独立；晚报额外汇总当天已推的码头像（兜底）----
     digest_title = digest_body = None
     if push_digest:
         # 晚报是当天最后一槽：不限条数，清空积压（否则超出的会拖到次日）。
         # 早/午报仍每类 3 条，余量留后续槽。
         per_type = None if slot == "evening" else PER_TYPE_LIMIT
         shown, shown_ids = pick_display(push_items, per_type=per_type)
-        digest_body = render(shown, [], today)   # 码头像已走即时通道，日报不重复
+        # 晚报兜底：把当天 recap（含本轮即将推的）汇总进日报，让当天码头像有完整清单
+        recap_codes, recap_avatars = recap_for_render(seen.get("recap"), today)
+        if push_instant:
+            for h in new_hits:
+                if not any(c["code"] == h["code"] for c in recap_codes):
+                    recap_codes.append(h)
+            for a in new_avatars:
+                if not any(v["post_id"] == a["post_id"] for v in recap_avatars):
+                    recap_avatars.append(a)
+        extra_codes, extra_avatars = (recap_codes, recap_avatars) if slot == "evening" else ([], [])
+        digest_body = render(shown, extra_codes, today, extra_avatars)
         digest_title = (f"米游社福利日报 {today}"
-                        f"（{slot_label} · {len(shown)} 条资讯）")
+                        f"（{slot_label} · {len(shown)} 条资讯"
+                        f"{f' / {len(extra_codes) + len(extra_avatars)} 条今日提醒' if extra_codes or extra_avatars else ''}）")
         kept_ids = [i["post_id"] for i in push_items if i["post_id"] not in shown_ids]
         if kept_ids:
             log(f"[槽] 另有 {len(kept_ids)} 条资讯超出每类上限，留到下一槽")
@@ -873,6 +916,7 @@ def _run(argv, t0):
         mark_seen(seen, new_items, new_hits, today,
                   keep_posts=[i["post_id"] for i in push_items])
         mark_avatars_seen(seen, new_avatars, today)
+        record_recap(seen, new_hits, new_avatars, today)   # 供晚报兜底汇总
     # 日报成功：登记资讯并占槽；失败则资讯留到下一槽
     if digest_ok:
         mark_seen(seen, new_items, [], today, keep_posts=kept_ids)

@@ -350,6 +350,31 @@ class StateTests(unittest.TestCase):
         self.assertEqual(set(seen["posts"]), {"new"})
         self.assertEqual(set(seen["codes"]), {"NEW1"})
 
+    def test_record_recap_keeps_only_today(self):
+        # 当天即时推过的码头像记入 recap，只保留当天（晚报兜底汇总用）
+        seen = {"posts": {}, "codes": {}, "recap": {"2026-12-09": {"codes": {}, "avatars": {}}}}
+        hit = {"code": "ABC12345", "game": "原神", "region": "国服",
+               "title": "码帖", "url": "u1", "score": 7}
+        av = {"post_id": "a1", "game": "绝区零", "title": "动态头像来了", "url": "u2"}
+        w.record_recap(seen, [hit], [av], "2026-12-10")
+        self.assertNotIn("2026-12-09", seen["recap"])
+        day = seen["recap"]["2026-12-10"]
+        self.assertEqual(day["codes"]["ABC12345"]["game"], "原神")
+        self.assertEqual(day["avatars"]["a1"]["title"], "动态头像来了")
+        # 重复登记不覆盖
+        w.record_recap(seen, [dict(hit, game="改")], [dict(av, title="改")], "2026-12-10")
+        self.assertEqual(day["codes"]["ABC12345"]["game"], "原神")
+        self.assertEqual(day["avatars"]["a1"]["title"], "动态头像来了")
+
+    def test_recap_for_render_shape(self):
+        recap = {"2026-12-10": {
+            "codes": {"ABC1": {"game": "原神", "region": "国服", "title": "码帖", "url": "u"}},
+            "avatars": {"a1": {"game": "绝区零", "title": "头像帖", "url": "u2"}},
+        }}
+        codes, avatars = w.recap_for_render(recap, "2026-12-10")
+        self.assertEqual(codes[0]["code"], "ABC1")
+        self.assertEqual(avatars[0]["post_id"], "a1")
+
     def test_prune_old_runs_and_coverage(self):
         seen = {
             "posts": {}, "codes": {},
@@ -606,6 +631,28 @@ class MainTests(unittest.TestCase):
             code = w.main([])
         self.assertEqual(code, 0)
         self.assertTrue(any("动态头像提醒" in t for t, b in self.pushed))
+
+    def test_evening_digest_recaps_todays_instant_pushes(self):
+        # 早午报即时推过的码头像，晚报兜底汇总（即使本轮没新码头像）
+        self.run_main([item("1001")])  # seed（午报槽）
+        # 第一轮（午报）：即时推码头像
+        self.out = StringIO()
+        self.pushed.clear()
+        self.run_main([item("1001")], codes=([hit()], 0, 5),
+                      avatars=([avatar("av1")], 0, 2))
+        self.assertEqual(len(self.pushed), 1)
+        self.assertIn("新提醒", self.pushed[0][0])
+        # 第二轮（晚报）：只有新资讯，无新码头像 → 日报应汇总今天早些时候推过的码头像
+        evening = lambda hour=None: ("evening", "晚报")
+        with mock.patch.object(w, "current_slot", evening):
+            self.out = StringIO()
+            code = self.run_main([item("1001"), item("2001")])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.pushed), 2)  # 前面的即时 + 晚报日报
+        digest = self.pushed[-1][1]
+        self.assertIn("STARRAIL9A8B7C", digest)   # 今天的码被汇总
+        self.assertIn("动态头像来了", digest)      # 今天的头像被汇总
+        self.assertIn("今日提醒", self.pushed[-1][0])
 
     def test_evening_digest_clears_all_backlog(self):
         # 晚报是当天最后兜底：不限每类 3 条，一次清空全部积压，不拖到次日
