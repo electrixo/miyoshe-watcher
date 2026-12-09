@@ -548,26 +548,39 @@ class MainTests(unittest.TestCase):
         self.assertIn("午报之后的新帖", self.pushed[-1][1])
         self.assertIn("晚报", self.pushed[-1][0])
 
-    def test_avatar_pushes_separately_and_merged_in_digest(self):
-        # 推送方式 C：动态头像既单独推一条，也并入日报汇总
+    def test_avatar_only_sends_single_avatar_message(self):
+        # 只有头像（无码无资讯）：只发一条动态头像提醒，不再有空壳「新提醒」
         self.run_main([item("1001")])  # seed
         self.out = StringIO()
         self.pushed.clear()
         code = self.run_main([item("1001")],
                              avatars=([avatar("av1")], 0, 2))
         self.assertEqual(code, 0)
-        # 两条消息：主体（含头像分组汇总）+ 单独头像提醒
-        self.assertEqual(len(self.pushed), 2)
-        solo = [(t, b) for t, b in self.pushed if "动态头像提醒" in t]
-        self.assertEqual(len(solo), 1)
-        self.assertIn("动态头像来了", solo[0][1])
-        body_msgs = [b for t, b in self.pushed if "动态头像提醒" not in t]
-        self.assertEqual(len(body_msgs), 1)
-        self.assertIn("动态头像（1）", body_msgs[0])
-        self.assertIn("动态头像来了", body_msgs[0])
-        # 已登记，下轮不再推
+        self.assertEqual(len(self.pushed), 1)             # 只有一条
+        self.assertIn("动态头像提醒", self.pushed[0][0])
+        self.assertIn("动态头像来了", self.pushed[0][1])
         seen, _ = w.load_seen()
         self.assertIn("av1", seen["avatars"])
+
+    def test_avatar_and_code_merge_one_instant_news_to_digest(self):
+        # 头像+码+资讯同轮：码头像合并一条即时消息；资讯单独走日报，不重复码头像
+        self.run_main([item("1001")])  # seed
+        self.out = StringIO()
+        self.pushed.clear()
+        code = self.run_main([item("1001"), item("2001")],
+                             codes=([hit()], 0, 5),
+                             avatars=([avatar("av1")], 0, 2))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.pushed), 2)
+        instant = [(t, b) for t, b in self.pushed if "新提醒" in t]
+        digest = [(t, b) for t, b in self.pushed if "日报" in t]
+        self.assertEqual(len(instant), 1)
+        self.assertEqual(len(digest), 1)
+        self.assertIn("STARRAIL9A8B7C", instant[0][1])
+        self.assertIn("动态头像来了", instant[0][1])
+        # 日报只含资讯，不再重复码头像
+        self.assertNotIn("STARRAIL9A8B7C", digest[0][1])
+        self.assertNotIn("动态头像来了", digest[0][1])
 
     def test_avatar_dedup_no_repush(self):
         # 同一头像帖子已登记，下轮不重复推
@@ -586,8 +599,9 @@ class MainTests(unittest.TestCase):
         night = lambda hour=None: (None, "夜间静默")
         with mock.patch.object(w, "collect", return_value=([], 0, 0)), \
                 mock.patch.object(w, "current_slot", night), \
-                mock.patch.object(w.mihoyo_avatars.collect_alerts, "return_value",
-                                  ([avatar("av3")], 0, 2)), \
+                mock.patch.object(w.mihoyo_codes, "collect_codes", return_value=([], 0, 0)), \
+                mock.patch.object(w.mihoyo_avatars, "collect_alerts",
+                                  return_value=([avatar("av3")], 0, 2)), \
                 redirect_stdout(self.out):
             code = w.main([])
         self.assertEqual(code, 0)
@@ -686,9 +700,14 @@ class MainTests(unittest.TestCase):
                                  codes=([hit()], 0, 5))
         self.assertEqual(code, 0)
         sleeper.assert_called_once_with(90)               # 等待秒数 + 30s 缓冲
-        self.assertEqual(len(self.pushed), 1)
-        self.assertIn("早报", self.pushed[0][0])
-        self.assertIn("STARRAIL9A8B7C", self.pushed[0][1])
+        # 新语义：码头像走即时通道，资讯醒来后走日报——两条独立消息
+        self.assertEqual(len(self.pushed), 2)
+        instant = [(t, b) for t, b in self.pushed if "兑换码" in t or "新提醒" in t]
+        digest = [(t, b) for t, b in self.pushed if "早报" in t]
+        self.assertEqual(len(instant), 1)
+        self.assertEqual(len(digest), 1)
+        self.assertIn("STARRAIL9A8B7C", instant[0][1])
+        self.assertNotIn("STARRAIL9A8B7C", digest[0][1])  # 日报不重复码
         self.assertIn("等待至 09:00", self.out.getvalue())
 
     def test_quiet_hours_too_early_keeps_waiting(self):

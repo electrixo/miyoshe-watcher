@@ -528,3 +528,21 @@ URL 沿用 `GAME_PATH` 的 "ys" 回退（/ys/article/79976315 实测可访问）
 
 **注意**：`--codes-only` 模式当前仍会抓头像（头像抓取在 codes_only 分支之后）；
 若日后要严格"只搜码"，需在此分支跳过头像抓取。
+
+### 12.19 推送重构：两个独立通道（12-10）
+
+用户澄清本意：**码和头像合并一条即时发（Actions 派发稀疏，不能分两次）；资讯走槽位
+落槽；只有头像时也只发一条动态头像提醒（不要空壳「新提醒」+ 头像两条重复）**。
+12.18 的"方式 C（头像单独推+并入日报）"和"资讯码头像揉进一条"都不对，重构：
+
+- **即时通道** `push_instant = bool(new_hits) or bool(new_avatars)`：码头像合并一条，
+  不受槽位/静默。标题三种：都有→「新提醒(N码/M头像)」、只有码→「新兑换码(N)」、
+  只有头像→「动态头像提醒(M)」。
+- **日报通道** `push_digest`：资讯独立走早/午/晚报（夜间静默、每槽每天一次、晚报兜底），
+  `render(shown, [], today)` 不再重复码头像。
+- 两条各自推送、各自登记状态（即时成功登记 codes+avatars，日报成功登记 posts+占槽），
+  任一推送失败返回 1 且该通道不登记（下轮重试）。
+- 同步修正 `test_push_failure_keeps_state`（推送失败要返回 1）。
+- 测试改为：`test_avatar_only_sends_single_avatar_message`（只有头像一条）、
+  `test_avatar_and_code_merge_one_instant_news_to_digest`（合并即时+资讯日报不重复）、
+  夜间等待醒来后推两条。共 133 全过。

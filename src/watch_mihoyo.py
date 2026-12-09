@@ -778,18 +778,18 @@ def _run(argv, t0):
         else:
             log(f"[槽] 夜间静默，距 09:00 还有 {wait // 3600}h，超过等待上限，留到下一槽")
 
-    # 密打下每轮都可能被兑现：日报只在「本槽今天还没推」时发（且夜间静默），
-    # 兑换码 / 动态头像不受槽位、静默限制，抓到就推——都有时效性。
+    # 两个独立通道：
+    #   即时通道（码+头像合并一条，不受槽位/静默限制，抓到就推——都有时效性）；
+    #   日报通道（资讯走早/午/晚报槽位，夜间静默、每槽每天一次）。
     push_digest = bool(push_items) and not quiet and not slot_done
-    push_codes = bool(new_hits)
-    push_avatars = bool(new_avatars)
-    if not push_digest and not push_codes and not push_avatars:
-        # 夜间静默或本槽已推：可推的内容不登记（留给下一槽），避免永久漏推
+    push_instant = bool(new_hits) or bool(new_avatars)
+    if not push_digest and not push_instant:
+        # 夜间静默或本槽已推：可推的资讯不登记（留给下一槽），避免永久漏推
         why = "夜间静默" if quiet else f"{slot_label}今天已推送"
-        log(f"[槽] {why}，{len(push_items)} 条资讯 + {len(new_hits)} 个码留到下一槽")
+        log(f"[槽] {why}，{len(push_items)} 条资讯留到下一槽")
         mark_seen(seen, new_items, [], today,
                   keep_posts=[i["post_id"] for i in push_items])
-        record_run(seen, slot, 0, len(push_items), len(new_hits),
+        record_run(seen, slot, 0, len(push_items), 0,
                    secs=time.time() - t0,
                    work_secs=time.time() - t0 - sleep_secs,
                    sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
@@ -798,88 +798,96 @@ def _run(argv, t0):
             save_seen(seen)
         return 0 if failures < total else 1
 
+    # ---- 即时消息：码 + 头像合并成一条 ----
+    instant_title = instant_body = None
+    if push_instant:
+        instant_body = render([], new_hits, today, new_avatars)
+        if new_hits and new_avatars:
+            instant_title = f"米游社新提醒 {today}（{len(new_hits)} 码 / {len(new_avatars)} 头像）"
+        elif new_avatars:
+            # 只有头像：只发动态头像提醒一条，不再有「新提醒」的空壳消息
+            instant_title = f"米游社动态头像提醒 {today}（{len(new_avatars)}）"
+        else:
+            instant_title = f"米游社新兑换码 {today}（{len(new_hits)}）"
+
+    # ---- 日报消息：资讯独立，不再重复码头像 ----
+    digest_title = digest_body = None
     if push_digest:
         # 晚报是当天最后一槽：不限条数，清空积压（否则超出的会拖到次日）。
         # 早/午报仍每类 3 条，余量留后续槽。
         per_type = None if slot == "evening" else PER_TYPE_LIMIT
         shown, shown_ids = pick_display(push_items, per_type=per_type)
-        # 推送方式 C：头像也并入日报作汇总；单独推送成功的仍会出现在这里（接受重复）。
-        body = render(shown, new_hits, today, new_avatars if push_avatars else None)
-        title = (f"米游社福利日报 {today}"
-                 f"（{slot_label} · {len(new_hits)} 码 / {len(new_avatars) if push_avatars else 0} 头像 / {len(shown)} 条资讯）")
-        # 未展示的资讯不登记，留给下一槽继续排队（早/午报每类最多 3 条；晚报不限）
+        digest_body = render(shown, [], today)   # 码头像已走即时通道，日报不重复
+        digest_title = (f"米游社福利日报 {today}"
+                        f"（{slot_label} · {len(shown)} 条资讯）")
         kept_ids = [i["post_id"] for i in push_items if i["post_id"] not in shown_ids]
         if kept_ids:
             log(f"[槽] 另有 {len(kept_ids)} 条资讯超出每类上限，留到下一槽")
     else:
         shown_ids, kept_ids = set(), [i["post_id"] for i in push_items]
-        body = render([], new_hits, today, new_avatars if push_avatars else None)
-        # 无头像时保持原标题（测试与用户习惯都依赖"新兑换码"字样）
-        if push_avatars:
-            title = f"米游社新提醒 {today}（{len(new_hits)} 码 / {len(new_avatars)} 头像）"
-        else:
-            title = f"米游社新兑换码 {today}（{len(new_hits)}）"
-    print(body)
+
+    if instant_body:
+        print(instant_body)
+    if digest_body:
+        print(digest_body)
 
     if dry:
         log(f"dry-run 槽={slot}({slot_label})，不推送、不写状态")
-        if push_avatars:
-            log(f"dry-run 另有一条动态头像提醒（{len(new_avatars)} 条）会单独推送")
         return 0
 
-    result = push(title, body)
-    if result is False:
-        log("[ERROR] 推送失败，本轮不记录状态，下轮重试")
-        return 1
-    if result is None:
-        log("[推送] 未配置 PUSHPLUS_TOKEN，仅记录状态（不会送达）")
-    else:
-        log(f"[推送] 成功：{title}")
-
-    # 推送方式 C：动态头像额外单独推一条（即时、不受槽位限制）。
-    # 主体消息里已作为一组展示（日报汇总），这里再即时推一条——接受重复。
-    avatar_ok = False
-    if push_avatars:
-        av_title = f"米游社动态头像提醒 {today}（{len(new_avatars)}）"
-        av_result = push(av_title, render_avatars(new_avatars, today))
-        if av_result is False:
-            log("[WARN] 动态头像单独推送失败，下轮随日报重试")
-        elif av_result is None:
-            log("[推送] 未配置 PUSHPLUS_TOKEN，头像仅记录状态")
+    # 推送两条独立消息：即时（码+头像）+ 日报（资讯）。各自成功才登记各自状态。
+    push_failed = False
+    instant_ok = False
+    if push_instant:
+        r = push(instant_title, instant_body)
+        if r is False:
+            log("[ERROR] 即时消息推送失败，码头像下轮重试")
+            push_failed = True
+        elif r is None:
+            log("[推送] 未配置 PUSHPLUS_TOKEN，仅记录状态（不会送达）")
         else:
-            log(f"[推送] 成功：{av_title}")
-            avatar_ok = True
+            log(f"[推送] 成功：{instant_title}")
+            instant_ok = True
 
-    # 记录「发布 → 推送」时延：只统计实际展示的资讯
+    digest_ok = False
+    if push_digest:
+        r = push(digest_title, digest_body)
+        if r is False:
+            log("[ERROR] 日报推送失败，本轮资讯不登记，下轮重试")
+            push_failed = True
+        elif r is None:
+            log("[推送] 未配置 PUSHPLUS_TOKEN，仅记录状态（不会送达）")
+        else:
+            log(f"[推送] 成功：{digest_title}")
+            digest_ok = True
+
+    # 记录「发布 → 推送」时延：只统计日报里实际展示的资讯
     shown_items = [i for i in push_items if i["post_id"] in shown_ids] if push_digest else []
     entries = coverage_entries(shown_items) if push_digest else []
     for e in entries:
         log(f"[覆盖] {e['game']} {e['type']} 发布 {e['published'][5:]} → "
             f"推送 {e['pushed'][11:]}（+{e['minutes'] // 60}h{e['minutes'] % 60:02d}m）")
 
-    # 头像登记：主体推送成功即登记（头像已在主体消息里展示）；
-    # 即使单独推送失败也算送达（日报里已有），避免反复重推。
-    if push_avatars and result is not False:
-        mark_avatars_seen(seen, new_avatars, today)
-
-    if push_digest:
-        mark_seen(seen, new_items, new_hits, today, keep_posts=kept_ids)
-        slots[slot] = today
-        seen.setdefault("coverage", []).extend(entries)
-        record_run(seen, slot, 1, len(shown_items), len(new_hits),
-                   secs=time.time() - t0,
-                   work_secs=time.time() - t0 - sleep_secs,
-                   sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
-    else:
-        # 只推了新码/头像：资讯仍留给下一槽
+    # 即时成功：登记码头像；失败则都不登记，下轮重推
+    if instant_ok:
         mark_seen(seen, new_items, new_hits, today,
                   keep_posts=[i["post_id"] for i in push_items])
-        record_run(seen, slot, 1, 0, len(new_hits), secs=time.time() - t0,
-                   work_secs=time.time() - t0 - sleep_secs,
-                   sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
+        mark_avatars_seen(seen, new_avatars, today)
+    # 日报成功：登记资讯并占槽；失败则资讯留到下一槽
+    if digest_ok:
+        mark_seen(seen, new_items, [], today, keep_posts=kept_ids)
+        slots[slot] = today
+        seen.setdefault("coverage", []).extend(entries)
+
+    record_run(seen, slot, int(instant_ok or digest_ok),
+               len(shown_items) if digest_ok else 0,
+               len(new_hits) if instant_ok else 0,
+               secs=time.time() - t0,
+               work_secs=time.time() - t0 - sleep_secs,
+               sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
     prune_seen(seen)
     save_seen(seen)
-    return 0 if failures < total else 1
+    return 1 if (push_failed or failures >= total) else 0
 
 
 if __name__ == "__main__":
