@@ -125,16 +125,18 @@ def fetch_list(gid, typ, page_size=PAGE_SIZE):
     return items
 
 
-def collect(page_size=PAGE_SIZE, risk=None):
+def collect(page_size=PAGE_SIZE, risk=None, timings=None):
     """拉全部游戏 × 全部类型；单体失败只降级，不影响其它。
 
     risk 可选：传入 list 则记录每个失败源的 retcode（风控/异常统计用）。
+    timings 可选：传入 list 则记录每个源的耗时（含冷启动，用于定位慢源）。
     """
     items, failures, total = {}, 0, 0
     for gid in GAMES:
         for typ in TYPES:
             total += 1
             src = f"{GAMES[gid][0]}/{TYPES[typ]}"
+            t_src = time.time()
             try:
                 batch = fetch_list(gid, typ, page_size)
                 if len(batch) >= page_size:
@@ -149,6 +151,10 @@ def collect(page_size=PAGE_SIZE, risk=None):
                                  "retcode": getattr(e, "retcode", None),
                                  "msg": str(e)[:160]})
                 log(f"[WARN] {src} 拉取失败：{e}")
+            finally:
+                if timings is not None:
+                    timings.append({"source": src,
+                                    "secs": round(time.time() - t_src, 1)})
             time.sleep(PAUSE_SECONDS)
     return list(items.values()), failures, total
 
@@ -266,17 +272,29 @@ def prune_seen(seen, keep_days=KEEP_DAYS):
     return removed
 
 
-def record_run(seen, slot, pushed, posts, codes, now=None, secs=0):
-    """登记本轮运行的到达信息，供 --report 统计派发与槽覆盖。"""
+def record_run(seen, slot, pushed, posts, codes, now=None, secs=0,
+               work_secs=0, sleep_secs=0, gap_min=None, funnel=None):
+    """登记本轮运行的到达信息，供 --report 统计派发与槽覆盖。
+
+    secs 保留旧字段（总耗时，含静默 sleep）；work_secs=真实工作耗时、
+    sleep_secs=夜间等待；gap_min=距上一轮运行的间隔（派发稀疏/积压判据）；
+    funnel=抓取漏斗计数（资讯/码的抓取、新、重复）。
+    """
     now = time.time() if now is None else now
-    seen.setdefault("runs", []).append({
+    row = {
         "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(now)),
         "slot": slot or "quiet",
         "pushed": 1 if pushed else 0,
         "posts": int(posts),
         "codes": int(codes),
         "secs": round(float(secs), 1),
-    })
+        "work_secs": round(float(work_secs), 1),
+        "sleep_secs": round(float(sleep_secs), 1),
+        "gap_min": round(float(gap_min), 1) if gap_min is not None else None,
+    }
+    if isinstance(funnel, dict):
+        row["funnel"] = dict(funnel)
+    seen.setdefault("runs", []).append(row)
 
 
 def coverage_entries(items, now=None):
@@ -318,11 +336,33 @@ def report(seen, days=REPORT_DAYS, now=None):
         per_day.setdefault(str(run["at"])[:10], set()).add(run.get("slot") or "quiet")
     lines.append(f"- 运行 **{len(runs)}** 次，覆盖 **{len(per_day)}** 天，"
                  f"日均 **{len(runs) / len(per_day):.1f}** 次")
-    secs_vals = [float(r["secs"]) for r in runs if r.get("secs")]
-    if secs_vals:
-        lines.append(f"- 有耗时记录 {len(secs_vals)}/{len(runs)} 轮：均值 "
-                     f"**{sum(secs_vals)/len(secs_vals):.1f}s**，"
-                     f"最大 **{max(secs_vals):.1f}s**")
+    # 2026-12-09：secs 含静默 sleep，均值会被几小时长睡撑爆、失去意义。
+    # 改为分别展示真实工作耗时与夜间等待，并加运行间隙（判断派发稀疏/积压）。
+    work_vals = [float(r["work_secs"]) for r in runs if r.get("work_secs")]
+    if work_vals:
+        lines.append(f"- 工作耗时 {len(work_vals)}/{len(runs)} 轮：均值 "
+                     f"**{sum(work_vals)/len(work_vals):.1f}s**，"
+                     f"最大 **{max(work_vals):.1f}s**")
+    sleep_vals = [float(r["sleep_secs"]) for r in runs if r.get("sleep_secs")]
+    if sleep_vals:
+        lines.append(f"- 夜间等待 {len(sleep_vals)}/{len(runs)} 轮：均值 "
+                     f"**{sum(sleep_vals)/len(sleep_vals)/60:.1f}min**，"
+                     f"最长 **{max(sleep_vals)/3600:.1f}h**")
+    gaps = sorted(float(r["gap_min"]) for r in runs
+                  if r.get("gap_min") is not None)
+    if gaps:
+        lines.append(f"- 运行间隔 {len(gaps)}/{len(runs)} 轮：中位 "
+                     f"**{gaps[len(gaps)//2]:.0f}min**，最大 **{gaps[-1]:.0f}min**")
+    funnels = [r["funnel"] for r in runs if isinstance(r.get("funnel"), dict)]
+    if funnels:
+        news_got = sum(int(f.get("news_got", 0)) for f in funnels)
+        news_new = sum(int(f.get("news_new", 0)) for f in funnels)
+        code_got = sum(int(f.get("code_got", 0)) for f in funnels)
+        code_new = sum(int(f.get("code_new", 0)) for f in funnels)
+        nr = f"（重复率 {100*(news_got-news_new)/news_got:.0f}%）" if news_got else ""
+        cr = f"（重复率 {100*(code_got-code_new)/code_got:.0f}%）" if code_got else ""
+        lines.append(f"- 漏斗累计：资讯 抓取{news_got}/新{news_new}{nr}；"
+                     f"码 候选{code_got}/新{code_new}{cr}")
     for slot, label in (("morning", "早报"), ("noon", "午报"),
                         ("evening", "晚报"), ("quiet", "夜间静默")):
         hit = sum(1 for slots in per_day.values() if slot in slots)
@@ -563,15 +603,21 @@ def _run(argv, t0):
             log("未配置 PUSHPLUS_TOKEN，无法测试推送")
         return 1
 
-    risk = []
+    risk, timings = [], []
     if codes_only:
         items, news_failures, news_total = [], 0, 0
     else:
-        items, news_failures, news_total = collect(page_size, risk)
+        items, news_failures, news_total = collect(page_size, risk, timings)
     t_after_news = time.time()
     code_hits, code_failures, code_total = mihoyo_codes.collect_codes(risk=risk)
+    t_after_codes = time.time()
     log(f"[耗时] 资讯抓取 {t_after_news - t0:.1f}s / "
-        f"码搜索 {time.time() - t_after_news:.1f}s")
+        f"码搜索 {t_after_codes - t_after_news:.1f}s")
+    sleep_secs = 0.0  # 夜间静默等待时长，record_run 时用于分离 work/sleep
+    if timings:
+        slowest = max(timings, key=lambda x: x["secs"])
+        log(f"[源耗时] 最慢：{slowest['source']} {slowest['secs']}s"
+            f"（{len(timings)} 源，合计 {sum(t['secs'] for t in timings):.1f}s）")
     failures = news_failures + code_failures
     total = news_total + code_total
     if news_total and news_failures == news_total:
@@ -598,6 +644,15 @@ def _run(argv, t0):
             log(f"[WARN] 评论区取码跳过：{type(e).__name__}: {e}")
 
     seen, first_run = load_seen()
+    # 上一轮运行时间 → 本轮 gap_min（判断 GitHub 派发稀疏/并发积压）
+    prev_runs = seen.get("runs") or []
+    gap_min = None
+    if prev_runs and isinstance(prev_runs[-1], dict):
+        try:
+            prev_t = time.mktime(time.strptime(prev_runs[-1]["at"], "%Y-%m-%d %H:%M"))
+            gap_min = max(0.0, (time.time() - prev_t) / 60)
+        except (ValueError, KeyError, TypeError):
+            pass
     if risk:
         stamp = time.strftime("%Y-%m-%d %H:%M")
         seen.setdefault("risk", []).extend(dict(r, at=stamp) for r in risk)
@@ -613,6 +668,10 @@ def _run(argv, t0):
     new_hits = select_new_codes(code_hits, seen)
     log(f"[漏斗] 资讯 抓取{len(items)}/新{len(new_items)}/重复{len(items)-len(new_items)}；"
         f"码 候选{len(code_hits)}/新{len(new_hits)}/重复{len(code_hits)-len(new_hits)}")
+    funnel = {
+        "news_got": len(items), "news_new": len(new_items),
+        "code_got": len(code_hits), "code_new": len(new_hits),
+    }
 
     if first_run or force_seed:
         if dry:
@@ -638,7 +697,9 @@ def _run(argv, t0):
         log(f"[码] 本轮未发现新兑换码（候选 {len(code_hits)} 个）")
 
     if not new_items and not new_hits:
-        record_run(seen, slot, 0, 0, 0, secs=time.time() - t0)
+        record_run(seen, slot, 0, 0, 0, secs=time.time() - t0,
+                   work_secs=time.time() - t0 - sleep_secs,
+                   sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
         if not dry:
             prune_seen(seen)
             save_seen(seen)
@@ -653,7 +714,9 @@ def _run(argv, t0):
         if 0 < wait <= MAX_QUIET_SLEEP:
             log(f"[槽] 夜间静默，等待至 09:00 再推送（约 {wait // 3600}h"
                 f"{(wait % 3600) // 60:02d}m）")
+            t_sleep_start = time.time()
             time.sleep(wait + 30)
+            sleep_secs = time.time() - t_sleep_start
             slot, slot_label = current_slot()
             quiet = slot is None
             slot_done = (not quiet) and slots.get(slot) == today
@@ -672,7 +735,9 @@ def _run(argv, t0):
         mark_seen(seen, new_items, [], today,
                   keep_posts=[i["post_id"] for i in push_items])
         record_run(seen, slot, 0, len(push_items), len(new_hits),
-                   secs=time.time() - t0)
+                   secs=time.time() - t0,
+                   work_secs=time.time() - t0 - sleep_secs,
+                   sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
         if not dry:
             prune_seen(seen)
             save_seen(seen)
@@ -721,12 +786,16 @@ def _run(argv, t0):
         slots[slot] = today
         seen.setdefault("coverage", []).extend(entries)
         record_run(seen, slot, 1, len(shown_items), len(new_hits),
-                   secs=time.time() - t0)
+                   secs=time.time() - t0,
+                   work_secs=time.time() - t0 - sleep_secs,
+                   sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
     else:
         # 只推了新码：资讯仍留给下一槽
         mark_seen(seen, new_items, new_hits, today,
                   keep_posts=[i["post_id"] for i in push_items])
-        record_run(seen, slot, 1, 0, len(new_hits), secs=time.time() - t0)
+        record_run(seen, slot, 1, 0, len(new_hits), secs=time.time() - t0,
+                   work_secs=time.time() - t0 - sleep_secs,
+                   sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
     prune_seen(seen)
     save_seen(seen)
     return 0 if failures < total else 1
