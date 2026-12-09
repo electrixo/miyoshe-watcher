@@ -21,9 +21,8 @@ from mihoyo_http import http_json
 KEYWORDS = ("动态头像", "兑换动态头像")
 # 只提醒这三款游戏（用户 2026-12-10 确认）；其余游戏（未定/崩3/星布谷地等）忽略。
 ALLOWED_GAMES = frozenset(("原神", "崩坏：星穹铁道", "绝区零"))
-# 关键词 B：「动态头像」搜出来多是「商城礼包/限时折扣」广告，过滤掉；
-# 「兑换动态头像」搜出的几乎全是有效提醒，不过滤。
-AD_BLOCK = ("礼包", "商城", "打折", "折扣", "售卖", "上架", "购买", "上新")
+# 不做广告过滤：用户本意是「只要社区/官方发帖含『动态头像』就提醒」，
+# 标题带「礼包/上新」的官方活动帖也是有效提醒，过滤会漏掉。
 
 
 def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
@@ -65,10 +64,7 @@ def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
                 continue
             title = str(post.get("subject") or "")
             body = str(post.get("content") or "")
-            # 关键词 B：只给「动态头像」这组词过滤商城/礼包广告；
-            # 「兑换动态头像」全是有效提醒，保留。
-            if keyword == "动态头像" and any(ad in title for ad in AD_BLOCK):
-                continue
+            # 不做广告过滤：含「动态头像」的官方活动帖（哪怕标题带礼包/上新）也是有效提醒。
             # 只认三款游戏：先看搜索给的 game_id，再用标题/正文兜底识别
             game = codes.GAME_ID_MAP.get(post.get("game_id")) or codes.detect_game(title, body)
             if game not in ALLOWED_GAMES:

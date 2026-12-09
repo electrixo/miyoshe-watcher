@@ -26,15 +26,15 @@ class AvatarTests(unittest.TestCase):
         self.assertEqual({a["game"] for a in alerts},
                          {"原神", "崩坏：星穹铁道", "绝区零"})
 
-    def test_ad_filter_only_for_broad_keyword(self):
-        # 「动态头像」过滤商城/礼包广告；「兑换动态头像」不过滤
-        posts = [post("1", "商城上新丨动态头像礼包限时折扣", 8),
+    def test_no_ad_filter_keeps_official_activity(self):
+        # 用户本意：含「动态头像」就提醒，标题带礼包/上新的官方活动帖也要保留
+        posts = [post("1", "商城上新丨动态头像礼包活动", 8),
                  post("2", "以防你错过了动态头像", 8)]
         data = {"retcode": 0, "data": {"posts": posts}}
         with mock.patch.object(av, "http_json", return_value=data), \
                 mock.patch.object(av.time, "sleep"):
             alerts, _, _ = av.collect_alerts(keywords=("动态头像",))
-        self.assertEqual([a["post_id"] for a in alerts], ["2"])
+        self.assertEqual([a["post_id"] for a in alerts], ["1", "2"])
 
     def test_fresh_hours_gate(self):
         # 超过 14 天的老帖被过滤
