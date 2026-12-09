@@ -261,6 +261,20 @@ class CollectTests(unittest.TestCase):
         self.assertIn(1034, codes)
         self.assertIn(None, codes)
 
+    def test_collect_records_source_timings(self):
+        # 单源耗时观测：每个源都记 secs，含失败源（finally 保证）
+        def failing(url):
+            if "gids=2" in url and "type=1" in url:
+                raise RuntimeError("boom")
+            return router(url)
+        timings = []
+        with mock.patch.object(w, "http_json", side_effect=failing), \
+                mock.patch.object(w.time, "sleep", lambda *_: None):
+            w.collect(page_size=3, timings=timings)
+        self.assertEqual(len(timings), 9)          # 9 个源都有耗时
+        self.assertTrue(all("source" in t and "secs" in t for t in timings))
+        self.assertTrue(any(t["source"].startswith("原神/公告") for t in timings))
+
     def test_page_size_full_warns(self):
         # page_size 打满时提示可能漏内容（fixture 每类条数可能 < 3，这里用返回值可控的 mock）
         full = [item(f"p{n}") for n in range(3)]
@@ -659,6 +673,20 @@ class MainTests(unittest.TestCase):
         self.assertIn("[耗时]", out)                      # 分段 + 总计耗时
         self.assertIn("本轮总计", out)
 
+    def test_run_records_work_sleep_gap_and_funnel(self):
+        # 一轮真实运行后，runs 末条应含 work_secs/sleep_secs/gap_min/funnel
+        self.run_main([item("1001")])              # seed（产生上一轮 at）
+        self.out = StringIO()
+        self.run_main([item("1001"), item("2001", title="新帖")])
+        seen, _ = w.load_seen()
+        last = seen["runs"][-1]
+        for key in ("secs", "work_secs", "sleep_secs", "gap_min", "funnel"):
+            self.assertIn(key, last)
+        self.assertGreaterEqual(last["work_secs"], 0)
+        self.assertEqual(last["sleep_secs"], 0)    # 非静默轮
+        self.assertIn("news_got", last["funnel"])
+        self.assertIn("code_got", last["funnel"])
+
     def test_risk_recorded_and_run_has_secs(self):
         def failing(url):
             if "type=1" in url:
@@ -724,19 +752,28 @@ class ReportTests(unittest.TestCase):
         self.assertIn("2h05m", text)
         self.assertIn("18 点批", text)
 
-    def test_report_shows_elapsed_and_risk(self):
+    def test_report_shows_work_sleep_gap_funnel_and_risk(self):
         today = time.strftime("%Y-%m-%d", time.localtime())
         seen = {
             "posts": {}, "codes": {},
             "runs": [{"at": f"{today} 12:00", "slot": "noon", "pushed": 1,
-                      "posts": 2, "codes": 0, "secs": 123.5}],
+                      "posts": 2, "codes": 0, "secs": 8123.5,
+                      "work_secs": 123.5, "sleep_secs": 8000.0, "gap_min": 35.5,
+                      "funnel": {"news_got": 90, "news_new": 2,
+                                 "code_got": 30, "code_new": 1}}],
             "coverage": [],
             "risk": [{"at": f"{today} 12:00", "source": "原神/资讯",
                       "retcode": 1034, "msg": "captcha"}],
         }
         text = w.report(seen)
-        self.assertIn("耗时记录 1/1 轮", text)
+        self.assertIn("工作耗时 1/1 轮", text)      # 不再是含 sleep 的均值
         self.assertIn("123.5s", text)
+        self.assertNotIn("耗时记录 1/1 轮", text)  # 旧误导文案已移除
+        self.assertIn("夜间等待 1/1 轮", text)
+        self.assertIn("133.3min", text)             # 8000s → 133.3min
+        self.assertIn("运行间隔 1/1 轮", text)
+        self.assertIn("漏斗累计", text)
+        self.assertIn("重复率 98%", text)           # (90-2)/90
         self.assertIn("风控/请求异常", text)
         self.assertIn("retcode=1034", text)
 
