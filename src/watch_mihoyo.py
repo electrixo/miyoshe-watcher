@@ -38,6 +38,7 @@ import sys
 import time
 import urllib.request
 
+import mihoyo_avatars
 import mihoyo_codes
 from mihoyo_http import TIMEOUT, UA, decode_body, http_json
 
@@ -188,6 +189,8 @@ def load_seen():
                 for key in ("runs", "coverage", "risk"):
                     if isinstance(data.get(key), list):
                         seen[key] = list(data[key])
+                if isinstance(data.get("avatars"), dict):
+                    seen["avatars"] = dict(data["avatars"])
                 return seen, False
             return {"posts": dict(data), "codes": {}}, False
     except Exception:
@@ -261,6 +264,11 @@ def prune_seen(seen, keep_days=KEEP_DAYS):
     for code in old_codes:
         del seen["codes"][code]
     removed = len(old_posts) + len(old_codes)
+    old_avatars = [pid for pid, day in (seen.get("avatars") or {}).items()
+                   if isinstance(day, str) and day < cutoff]
+    for pid in old_avatars:
+        del seen["avatars"][pid]
+    removed += len(old_avatars)
     # 运行/覆盖记录按日期同样滚动清理，避免状态文件无限增长
     for key, field in (("runs", "at"), ("coverage", "published"), ("risk", "at")):
         rows = seen.get(key)
@@ -422,6 +430,30 @@ def select_new_codes(hits, seen):
     return [h for h in hits if h["code"] not in seen["codes"]]
 
 
+def select_new_avatars(alerts, seen):
+    """动态头像按帖子 ID 去重（与资讯一样）。"""
+    seen_ids = seen.get("avatars") or {}
+    return [a for a in alerts if a["post_id"] not in seen_ids]
+
+
+def mark_avatars_seen(seen, alerts, today):
+    """登记已提醒的动态头像帖子。"""
+    bucket = seen.setdefault("avatars", {})
+    for a in alerts:
+        bucket[a["post_id"]] = today
+
+
+def render_avatars(alerts, today):
+    """动态头像单独提醒正文（与日报分开的一条消息）。"""
+    lines = [f"## 米游社动态头像提醒 {today}", ""]
+    for a in alerts:
+        lines.append(f"- [{a['game']}] [{a['title']}]({a['url']})")
+    lines.append("")
+    lines.append("---")
+    lines.append("本消息由米游社福利监测自动生成。")
+    return "\n".join(lines)
+
+
 def mark_seen(seen, new_items, new_hits, today, keep_posts=None):
     """登记本轮状态。keep_posts 里的帖子不登记，留给下一槽再推。"""
     keep = set(keep_posts or ())
@@ -475,20 +507,23 @@ GAME_EMOJI = {
 }
 
 
-def render(push_items, code_hits, today):
-    """渲染日报：游戏为大类，游戏内按 兑换码 → 公告 → 活动 → 资讯 分小类。
+def render(push_items, code_hits, today, avatar_alerts=None):
+    """渲染日报：游戏为大类，游戏内按 兑换码 → 动态头像 → 公告 → 活动 → 资讯 分小类。
 
     push_items 应已由 pick_display 截取，此处只负责排版、不截取。
+    avatar_alerts 为本轮新动态头像（可选），并入日报作汇总兜底（推送方式 C）。
     """
     lines = [f"## 米游社福利日报 {today}", ""]
 
-    codes_by_game, items_by_game = {}, {}
+    codes_by_game, items_by_game, avatars_by_game = {}, {}, {}
     for hit in code_hits:
         codes_by_game.setdefault(hit.get("game") or UNIDENTIFIED_GAME, []).append(hit)
     for item in push_items:
         items_by_game.setdefault(item["game"], {}).setdefault(item["type"], []).append(item)
+    for alert in avatar_alerts or []:
+        avatars_by_game.setdefault(alert["game"], []).append(alert)
 
-    present = set(codes_by_game) | set(items_by_game)
+    present = set(codes_by_game) | set(items_by_game) | set(avatars_by_game)
     games = [g for g in GAME_ORDER if g in present]
     games += sorted(present - set(GAME_ORDER) - {UNIDENTIFIED_GAME})
     if UNIDENTIFIED_GAME in present:
@@ -496,8 +531,9 @@ def render(push_items, code_hits, today):
 
     for game in games:
         codes = codes_by_game.get(game) or []
+        avatars = avatars_by_game.get(game) or []
         by_type = items_by_game.get(game) or {}
-        total = len(codes) + sum(len(rows) for rows in by_type.values())
+        total = len(codes) + len(avatars) + sum(len(rows) for rows in by_type.values())
         icon = GAME_EMOJI.get(game)
         lines.append(f"### {icon + ' ' if icon else ''}{game}（{total}）{icon or ''}")
         if codes:
@@ -506,6 +542,11 @@ def render(push_items, code_hits, today):
                 lines.append(f"- `{hit['code']}` · {hit.get('region') or '区域未标注'}")
                 if hit.get("title"):
                     lines.append(f"  来源：[{hit['title'][:40]}]({hit.get('url') or ''})")
+            lines.append("")
+        if avatars:
+            lines.append(f"#### 动态头像（{len(avatars)}）")
+            for a in avatars:
+                lines.append(f"- [{a['title']}]({a['url']})")
             lines.append("")
         for typ in TYPE_ORDER:
             rows = by_type.get(typ) or []
@@ -611,15 +652,19 @@ def _run(argv, t0):
     t_after_news = time.time()
     code_hits, code_failures, code_total = mihoyo_codes.collect_codes(risk=risk)
     t_after_codes = time.time()
+    # 动态头像提醒：单独一轮搜索，失败只降级，不影响主流程
+    avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts()
+    t_after_avatars = time.time()
     log(f"[耗时] 资讯抓取 {t_after_news - t0:.1f}s / "
-        f"码搜索 {t_after_codes - t_after_news:.1f}s")
+        f"码搜索 {t_after_codes - t_after_news:.1f}s / "
+        f"头像搜索 {t_after_avatars - t_after_codes:.1f}s")
     sleep_secs = 0.0  # 夜间静默等待时长，record_run 时用于分离 work/sleep
     if timings:
         slowest = max(timings, key=lambda x: x["secs"])
         log(f"[源耗时] 最慢：{slowest['source']} {slowest['secs']}s"
             f"（{len(timings)} 源，合计 {sum(t['secs'] for t in timings):.1f}s）")
-    failures = news_failures + code_failures
-    total = news_total + code_total
+    failures = news_failures + code_failures + avatar_failures
+    total = news_total + code_total + avatar_total
     if news_total and news_failures == news_total:
         log("[ERROR] 资讯抓取全部失败（可能网络或接口异常）")
     if code_total and code_failures == code_total:
@@ -666,26 +711,31 @@ def _run(argv, t0):
         log(f"[槽] {slot_label}（{slot}）今天已推送={slot_done}")
     new_items, push_items = select_new(items, seen)
     new_hits = select_new_codes(code_hits, seen)
+    new_avatars = select_new_avatars(avatar_alerts, seen)
     log(f"[漏斗] 资讯 抓取{len(items)}/新{len(new_items)}/重复{len(items)-len(new_items)}；"
-        f"码 候选{len(code_hits)}/新{len(new_hits)}/重复{len(code_hits)-len(new_hits)}")
+        f"码 候选{len(code_hits)}/新{len(new_hits)}/重复{len(code_hits)-len(new_hits)}；"
+        f"头像 候选{len(avatar_alerts)}/新{len(new_avatars)}")
     funnel = {
         "news_got": len(items), "news_new": len(new_items),
         "code_got": len(code_hits), "code_new": len(new_hits),
+        "avatar_got": len(avatar_alerts), "avatar_new": len(new_avatars),
     }
 
     if first_run or force_seed:
         if dry:
             # 首次运行也要能看到“将要推送什么”，否则 dry-run 无从排查
-            if push_items or new_hits:
+            if push_items or new_hits or new_avatars:
                 shown, _ = pick_display(push_items)
-                print(render(shown, new_hits, today))
-            log(f"dry-run 首次运行预览：{len(new_items)} 条内容 / {len(new_hits)} 个兑换码，"
-                f"不推送、不写状态")
+                print(render(shown, new_hits, today, new_avatars))
+            log(f"dry-run 首次运行预览：{len(new_items)} 条内容 / {len(new_hits)} 个兑换码 / "
+                f"{len(new_avatars)} 条动态头像，不推送、不写状态")
             return 0
         mark_seen(seen, new_items, new_hits, today)
+        mark_avatars_seen(seen, new_avatars, today)
         prune_seen(seen)
         save_seen(seen)
-        log(f"首次/强制登记：记录 {len(new_items)} 条内容 / {len(new_hits)} 个兑换码，不推送")
+        log(f"首次/强制登记：记录 {len(new_items)} 条内容 / {len(new_hits)} 个兑换码 / "
+            f"{len(new_avatars)} 条动态头像，不推送")
         return 0
 
     if new_hits:
@@ -696,7 +746,11 @@ def _run(argv, t0):
     else:
         log(f"[码] 本轮未发现新兑换码（候选 {len(code_hits)} 个）")
 
-    if not new_items and not new_hits:
+    if new_avatars:
+        for a in new_avatars:
+            log(f"[头像] + {a['game']} | {a['title'][:40]}")
+
+    if not new_items and not new_hits and not new_avatars:
         record_run(seen, slot, 0, 0, 0, secs=time.time() - t0,
                    work_secs=time.time() - t0 - sleep_secs,
                    sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
@@ -725,10 +779,11 @@ def _run(argv, t0):
             log(f"[槽] 夜间静默，距 09:00 还有 {wait // 3600}h，超过等待上限，留到下一槽")
 
     # 密打下每轮都可能被兑现：日报只在「本槽今天还没推」时发（且夜间静默），
-    # 兑换码不受槽位/静默限制，抓到就推——码有时效性，半夜抓到也不能等到 09:00。
+    # 兑换码 / 动态头像不受槽位、静默限制，抓到就推——都有时效性。
     push_digest = bool(push_items) and not quiet and not slot_done
     push_codes = bool(new_hits)
-    if not push_digest and not push_codes:
+    push_avatars = bool(new_avatars)
+    if not push_digest and not push_codes and not push_avatars:
         # 夜间静默或本槽已推：可推的内容不登记（留给下一槽），避免永久漏推
         why = "夜间静默" if quiet else f"{slot_label}今天已推送"
         log(f"[槽] {why}，{len(push_items)} 条资讯 + {len(new_hits)} 个码留到下一槽")
@@ -748,21 +803,28 @@ def _run(argv, t0):
         # 早/午报仍每类 3 条，余量留后续槽。
         per_type = None if slot == "evening" else PER_TYPE_LIMIT
         shown, shown_ids = pick_display(push_items, per_type=per_type)
-        body = render(shown, new_hits, today)
+        # 推送方式 C：头像也并入日报作汇总；单独推送成功的仍会出现在这里（接受重复）。
+        body = render(shown, new_hits, today, new_avatars if push_avatars else None)
         title = (f"米游社福利日报 {today}"
-                 f"（{slot_label} · {len(new_hits)} 码 / {len(shown)} 条资讯）")
+                 f"（{slot_label} · {len(new_hits)} 码 / {len(new_avatars) if push_avatars else 0} 头像 / {len(shown)} 条资讯）")
         # 未展示的资讯不登记，留给下一槽继续排队（早/午报每类最多 3 条；晚报不限）
         kept_ids = [i["post_id"] for i in push_items if i["post_id"] not in shown_ids]
         if kept_ids:
             log(f"[槽] 另有 {len(kept_ids)} 条资讯超出每类上限，留到下一槽")
     else:
         shown_ids, kept_ids = set(), [i["post_id"] for i in push_items]
-        body = render([], new_hits, today)
-        title = f"米游社新兑换码 {today}（{len(new_hits)}）"
+        body = render([], new_hits, today, new_avatars if push_avatars else None)
+        # 无头像时保持原标题（测试与用户习惯都依赖"新兑换码"字样）
+        if push_avatars:
+            title = f"米游社新提醒 {today}（{len(new_hits)} 码 / {len(new_avatars)} 头像）"
+        else:
+            title = f"米游社新兑换码 {today}（{len(new_hits)}）"
     print(body)
 
     if dry:
         log(f"dry-run 槽={slot}({slot_label})，不推送、不写状态")
+        if push_avatars:
+            log(f"dry-run 另有一条动态头像提醒（{len(new_avatars)} 条）会单独推送")
         return 0
 
     result = push(title, body)
@@ -774,12 +836,31 @@ def _run(argv, t0):
     else:
         log(f"[推送] 成功：{title}")
 
+    # 推送方式 C：动态头像额外单独推一条（即时、不受槽位限制）。
+    # 主体消息里已作为一组展示（日报汇总），这里再即时推一条——接受重复。
+    avatar_ok = False
+    if push_avatars:
+        av_title = f"米游社动态头像提醒 {today}（{len(new_avatars)}）"
+        av_result = push(av_title, render_avatars(new_avatars, today))
+        if av_result is False:
+            log("[WARN] 动态头像单独推送失败，下轮随日报重试")
+        elif av_result is None:
+            log("[推送] 未配置 PUSHPLUS_TOKEN，头像仅记录状态")
+        else:
+            log(f"[推送] 成功：{av_title}")
+            avatar_ok = True
+
     # 记录「发布 → 推送」时延：只统计实际展示的资讯
     shown_items = [i for i in push_items if i["post_id"] in shown_ids] if push_digest else []
     entries = coverage_entries(shown_items) if push_digest else []
     for e in entries:
         log(f"[覆盖] {e['game']} {e['type']} 发布 {e['published'][5:]} → "
             f"推送 {e['pushed'][11:]}（+{e['minutes'] // 60}h{e['minutes'] % 60:02d}m）")
+
+    # 头像登记：主体推送成功即登记（头像已在主体消息里展示）；
+    # 即使单独推送失败也算送达（日报里已有），避免反复重推。
+    if push_avatars and result is not False:
+        mark_avatars_seen(seen, new_avatars, today)
 
     if push_digest:
         mark_seen(seen, new_items, new_hits, today, keep_posts=kept_ids)
@@ -790,7 +871,7 @@ def _run(argv, t0):
                    work_secs=time.time() - t0 - sleep_secs,
                    sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
     else:
-        # 只推了新码：资讯仍留给下一槽
+        # 只推了新码/头像：资讯仍留给下一槽
         mark_seen(seen, new_items, new_hits, today,
                   keep_posts=[i["post_id"] for i in push_items])
         record_run(seen, slot, 1, 0, len(new_hits), secs=time.time() - t0,

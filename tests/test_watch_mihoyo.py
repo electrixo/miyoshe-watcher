@@ -42,6 +42,12 @@ def hit(code="STARRAIL9A8B7C"):
         "source": "米游社搜索(兑换码)",
     }
 
+def avatar(pid="av1", game="原神", title="动态头像来了"):
+    return {
+        "post_id": pid, "title": title, "game": game,
+        "url": f"https://example.invalid/{pid}", "created_at": 1, "keyword": "动态头像",
+    }
+
 
 class DecodeBodyTests(unittest.TestCase):
     def test_gzip(self):
@@ -386,11 +392,17 @@ class MainTests(unittest.TestCase):
         self.addCleanup(slot_patch.stop)
         self.out = StringIO()
         self.addCleanup(self.out.close)
+        # 默认不抓动态头像，避免测试真实网络；测头像的用例单独覆盖
+        av_patch = mock.patch.object(w.mihoyo_avatars, "collect_alerts", return_value=([], 0, 0))
+        av_patch.start()
+        self.addCleanup(av_patch.stop)
 
-    def run_main(self, items, failures=0, total=9, argv=None, codes=None):
+    def run_main(self, items, failures=0, total=9, argv=None, codes=None, avatars=None):
         codes = codes or ([], 0, 0)
+        avatars = avatars or ([], 0, 0)
         with mock.patch.object(w, "collect", return_value=(items, failures, total)), \
                 mock.patch.object(w.mihoyo_codes, "collect_codes", return_value=codes), \
+                mock.patch.object(w.mihoyo_avatars, "collect_alerts", return_value=avatars), \
                 redirect_stdout(self.out):
             return w.main(argv or [])
 
@@ -535,6 +547,51 @@ class MainTests(unittest.TestCase):
         self.assertEqual(len(self.pushed), 2)
         self.assertIn("午报之后的新帖", self.pushed[-1][1])
         self.assertIn("晚报", self.pushed[-1][0])
+
+    def test_avatar_pushes_separately_and_merged_in_digest(self):
+        # 推送方式 C：动态头像既单独推一条，也并入日报汇总
+        self.run_main([item("1001")])  # seed
+        self.out = StringIO()
+        self.pushed.clear()
+        code = self.run_main([item("1001")],
+                             avatars=([avatar("av1")], 0, 2))
+        self.assertEqual(code, 0)
+        # 两条消息：主体（含头像分组汇总）+ 单独头像提醒
+        self.assertEqual(len(self.pushed), 2)
+        solo = [(t, b) for t, b in self.pushed if "动态头像提醒" in t]
+        self.assertEqual(len(solo), 1)
+        self.assertIn("动态头像来了", solo[0][1])
+        body_msgs = [b for t, b in self.pushed if "动态头像提醒" not in t]
+        self.assertEqual(len(body_msgs), 1)
+        self.assertIn("动态头像（1）", body_msgs[0])
+        self.assertIn("动态头像来了", body_msgs[0])
+        # 已登记，下轮不再推
+        seen, _ = w.load_seen()
+        self.assertIn("av1", seen["avatars"])
+
+    def test_avatar_dedup_no_repush(self):
+        # 同一头像帖子已登记，下轮不重复推
+        self.run_main([item("1001")], avatars=([avatar("av2")], 0, 2))
+        count_after_first = len(self.pushed)
+        self.out = StringIO()
+        code = self.run_main([item("1001")], avatars=([avatar("av2")], 0, 2))
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.pushed), count_after_first)  # 无新增推送
+
+    def test_avatar_only_at_night_pushes_immediately(self):
+        # 夜间静默也不拦头像（像码一样，抓到就推）
+        self.run_main([item("1001")])  # seed
+        self.out = StringIO()
+        self.pushed.clear()
+        night = lambda hour=None: (None, "夜间静默")
+        with mock.patch.object(w, "collect", return_value=([], 0, 0)), \
+                mock.patch.object(w, "current_slot", night), \
+                mock.patch.object(w.mihoyo_avatars.collect_alerts, "return_value",
+                                  ([avatar("av3")], 0, 2)), \
+                redirect_stdout(self.out):
+            code = w.main([])
+        self.assertEqual(code, 0)
+        self.assertTrue(any("动态头像提醒" in t for t, b in self.pushed))
 
     def test_evening_digest_clears_all_backlog(self):
         # 晚报是当天最后兜底：不限每类 3 条，一次清空全部积压，不拖到次日
