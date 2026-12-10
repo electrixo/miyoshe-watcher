@@ -810,6 +810,29 @@ class MainTests(unittest.TestCase):
         self.assertIn("news_got", last["funnel"])
         self.assertIn("code_got", last["funnel"])
 
+    def test_funnel_records_news_freshness(self):
+        # 带 created_at 的资讯应在 funnel 写入 news_fresh_min，并在日志打出「最新距今」
+        self.run_main([item("1001")])              # seed
+        now = int(time.time())
+        old = now - 3 * 3600                       # 3 小时前发布
+        self.out = StringIO()
+        self.run_main([item("1001"), item("2001", created_at=old)])
+        seen, _ = w.load_seen()
+        fresh = seen["runs"][-1]["funnel"].get("news_fresh_min")
+        self.assertIsInstance(fresh, int)
+        self.assertGreaterEqual(fresh, 179)        # 约 180 分钟，允许 1 分钟误差
+        self.assertLessEqual(fresh, 181)
+        self.assertIn("最新距今", self.out.getvalue())
+
+    def test_funnel_freshness_is_minus_one_without_timestamps(self):
+        # 资讯 created_at 全为 0：记 -1，日志显示「无时间戳」
+        self.run_main([item("1001")])              # seed
+        self.out = StringIO()
+        self.run_main([item("1001"), item("2002", title="新帖")])
+        seen, _ = w.load_seen()
+        self.assertEqual(seen["runs"][-1]["funnel"].get("news_fresh_min"), -1)
+        self.assertIn("无时间戳", self.out.getvalue())
+
     def test_risk_recorded_and_run_has_secs(self):
         def failing(url):
             if "type=1" in url:
@@ -899,6 +922,25 @@ class ReportTests(unittest.TestCase):
         self.assertIn("重复率 98%", text)           # (90-2)/90
         self.assertIn("风控/请求异常", text)
         self.assertIn("retcode=1034", text)
+
+    def test_report_shows_freshness_and_ignores_missing_field(self):
+        today = time.strftime("%Y-%m-%d", time.localtime())
+        seen = {
+            "posts": {}, "codes": {},
+            "runs": [{"at": f"{today} 12:00", "slot": "noon", "pushed": 1,
+                      "posts": 1, "codes": 0,
+                      "funnel": {"news_got": 10, "news_new": 1,
+                                 "news_fresh_min": 185}}],
+            "coverage": [],
+        }
+        text = w.report(seen)
+        self.assertIn("资讯新鲜度 1/1 轮", text)
+        self.assertIn("3h05m", text)               # 185 分钟
+        # 旧记录没有 news_fresh_min 时，不输出新鲜度行（兼容混存）
+        old = {"posts": {}, "codes": {},
+               "runs": [{"at": f"{today} 12:00", "slot": "noon",
+                         "pushed": 1, "posts": 1, "codes": 0}]}
+        self.assertNotIn("资讯新鲜度", w.report(old))
 
 
 class PushResultTests(unittest.TestCase):

@@ -373,6 +373,13 @@ def report(seen, days=REPORT_DAYS, now=None):
         cr = f"（重复率 {100*(code_got-code_new)/code_got:.0f}%）" if code_got else ""
         lines.append(f"- 漏斗累计：资讯 抓取{news_got}/新{news_new}{nr}；"
                      f"码 候选{code_got}/新{code_new}{cr}")
+    # 资讯新鲜度：只看带该字段的新记录；-1 表示无时间戳，不计入均值。
+    fresh = [int(f["news_fresh_min"]) for f in funnels
+             if isinstance(f.get("news_fresh_min"), int) and f["news_fresh_min"] >= 0]
+    if fresh:
+        lines.append(f"- 资讯新鲜度 {len(fresh)}/{len(funnels)} 轮：最新一条距今中位 "
+                     f"**{fresh[len(fresh)//2]//60}h{fresh[len(fresh)//2]%60:02d}m**，"
+                     f"最大 **{max(fresh)//60}h{max(fresh)%60:02d}m**")
     for slot, label in (("morning", "早报"), ("noon", "午报"),
                         ("evening", "晚报"), ("quiet", "夜间静默")):
         hit = sum(1 for slots in per_day.values() if slot in slots)
@@ -802,13 +809,23 @@ def _run(argv, t0):
     new_items, push_items = select_new(items, seen)
     new_hits = select_new_codes(code_hits, seen)
     new_avatars = select_new_avatars(avatar_alerts, seen)
-    log(f"[漏斗] 资讯 抓取{len(items)}/新{len(new_items)}/重复{len(items)-len(new_items)}；"
+    # news_fresh_min：抓到的资讯里「最新一条」距今多少分钟。
+    # 值越大说明快照越陈旧（抓取到的都是旧帖），用于识别「白天无新内容」的内容真空。
+    # created_at 为秒级时间戳；全为 0/无资讯时记 -1（表示无法判断，区别于 0 分钟的「刚刚」）。
+    created_vals = [int(i.get("created_at") or 0) for i in items]
+    created_vals = [c for c in created_vals if c > 0]
+    news_fresh_min = (max(0, int((time.time() - max(created_vals)) // 60))
+                      if created_vals else -1)
+    fresh_txt = (f"最新距今 {news_fresh_min//60}h{news_fresh_min%60:02d}m"
+                 if news_fresh_min >= 0 else "无时间戳")
+    log(f"[漏斗] 资讯 抓取{len(items)}/新{len(new_items)}/重复{len(items)-len(new_items)}（{fresh_txt}）；"
         f"码 候选{len(code_hits)}/新{len(new_hits)}/重复{len(code_hits)-len(new_hits)}；"
         f"头像 候选{len(avatar_alerts)}/新{len(new_avatars)}")
     funnel = {
         "news_got": len(items), "news_new": len(new_items),
         "code_got": len(code_hits), "code_new": len(new_hits),
         "avatar_got": len(avatar_alerts), "avatar_new": len(new_avatars),
+        "news_fresh_min": news_fresh_min,
     }
 
     if first_run or force_seed:
