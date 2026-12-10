@@ -475,17 +475,6 @@ def recap_for_render(recap, today):
     return codes, avatars
 
 
-def render_avatars(alerts, today):
-    """动态头像单独提醒正文（与日报分开的一条消息）。"""
-    lines = [f"## 米游社动态头像提醒 {today}", ""]
-    for a in alerts:
-        lines.append(f"- [{a['game']}] [{a['title']}]({a['url']})")
-    lines.append("")
-    lines.append("---")
-    lines.append("本消息由米游社福利监测自动生成。")
-    return "\n".join(lines)
-
-
 def mark_seen(seen, new_items, new_hits, today, keep_posts=None):
     """登记本轮状态。keep_posts 里的帖子不登记，留给下一槽再推。"""
     keep = set(keep_posts or ())
@@ -642,6 +631,75 @@ def main(argv):
             log(f"[耗时] 本轮总计 {time.time() - t0:.1f}s")
 
 
+def push_instant_channel(seen, today, new_items, new_hits, new_avatars,
+                         push_items, instant_title, instant_body):
+    """即时通道：推送「码+头像」合并消息，成功才登记。返回 (ok, failed)。
+
+    只发头像时标题已是「动态头像提醒」，只发码时是「新兑换码」；两条都无则不推送。
+    """
+    if instant_body is None:
+        return False, False
+    r = push(instant_title, instant_body)
+    if r is False:
+        log("[ERROR] 即时消息推送失败，码头像下轮重试")
+        return False, True
+    if r is None:
+        log("[推送] 未配置 PUSHPLUS_TOKEN，仅记录状态（不会送达）")
+        return False, False
+    log(f"[推送] 成功：{instant_title}")
+    # 成功才登记；失败则都不登记，下轮重推
+    mark_seen(seen, new_items, new_hits, today,
+              keep_posts=[i["post_id"] for i in push_items])
+    mark_avatars_seen(seen, new_avatars, today)
+    record_recap(seen, new_hits, new_avatars, today)   # 供晚报兜底汇总
+    return True, False
+
+
+def push_digest_channel(seen, slots, slot, today, new_items, push_items,
+                        shown_ids, kept_ids, digest_title, digest_body):
+    """日报通道：推送资讯，成功才登记资讯并占槽。返回 (ok, failed, shown_items)。"""
+    if digest_body is None:
+        return False, False, []
+    r = push(digest_title, digest_body)
+    if r is False:
+        log("[ERROR] 日报推送失败，本轮资讯不登记，下轮重试")
+        ok, failed = False, True
+    elif r is None:
+        log("[推送] 未配置 PUSHPLUS_TOKEN，仅记录状态（不会送达）")
+        ok, failed = False, False
+    else:
+        log(f"[推送] 成功：{digest_title}")
+        ok, failed = True, False
+
+    # 记录「发布 → 推送」时延：只统计日报里实际展示的资讯
+    shown_items = [i for i in push_items if i["post_id"] in shown_ids]
+    entries = coverage_entries(shown_items)
+    for e in entries:
+        log(f"[覆盖] {e['game']} {e['type']} 发布 {e['published'][5:]} → "
+            f"推送 {e['pushed'][11:]}（+{e['minutes'] // 60}h{e['minutes'] % 60:02d}m）")
+
+    if ok:
+        mark_seen(seen, new_items, [], today, keep_posts=kept_ids)
+        slots[slot] = today
+        seen.setdefault("coverage", []).extend(entries)
+    return ok, failed, shown_items
+
+
+def finalize_run(seen, slot, t0, sleep_secs, gap_min, funnel,
+                 instant_ok, digest_ok, shown_items, new_hits,
+                 push_failed, failures, total):
+    """收尾：记录本轮统计、清理、落盘，返回退出码。"""
+    record_run(seen, slot, int(instant_ok or digest_ok),
+               len(shown_items) if digest_ok else 0,
+               len(new_hits) if instant_ok else 0,
+               secs=time.time() - t0,
+               work_secs=time.time() - t0 - sleep_secs,
+               sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
+    prune_seen(seen)
+    save_seen(seen)
+    return 1 if (push_failed or failures >= total) else 0
+
+
 def _run(argv, t0):
     dry = "--dry-run" in argv
     force_seed = "--seed" in argv
@@ -685,7 +743,7 @@ def _run(argv, t0):
     code_hits, code_failures, code_total = mihoyo_codes.collect_codes(risk=risk)
     t_after_codes = time.time()
     # 动态头像提醒：单独一轮搜索，失败只降级，不影响主流程
-    avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts()
+    avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts(risk=risk)
     t_after_avatars = time.time()
     log(f"[耗时] 资讯抓取 {t_after_news - t0:.1f}s / "
         f"码搜索 {t_after_codes - t_after_news:.1f}s / "
@@ -879,59 +937,17 @@ def _run(argv, t0):
         return 0
 
     # 推送两条独立消息：即时（码+头像）+ 日报（资讯）。各自成功才登记各自状态。
-    push_failed = False
-    instant_ok = False
-    if push_instant:
-        r = push(instant_title, instant_body)
-        if r is False:
-            log("[ERROR] 即时消息推送失败，码头像下轮重试")
-            push_failed = True
-        elif r is None:
-            log("[推送] 未配置 PUSHPLUS_TOKEN，仅记录状态（不会送达）")
-        else:
-            log(f"[推送] 成功：{instant_title}")
-            instant_ok = True
-
-    digest_ok = False
-    if push_digest:
-        r = push(digest_title, digest_body)
-        if r is False:
-            log("[ERROR] 日报推送失败，本轮资讯不登记，下轮重试")
-            push_failed = True
-        elif r is None:
-            log("[推送] 未配置 PUSHPLUS_TOKEN，仅记录状态（不会送达）")
-        else:
-            log(f"[推送] 成功：{digest_title}")
-            digest_ok = True
-
-    # 记录「发布 → 推送」时延：只统计日报里实际展示的资讯
-    shown_items = [i for i in push_items if i["post_id"] in shown_ids] if push_digest else []
-    entries = coverage_entries(shown_items) if push_digest else []
-    for e in entries:
-        log(f"[覆盖] {e['game']} {e['type']} 发布 {e['published'][5:]} → "
-            f"推送 {e['pushed'][11:]}（+{e['minutes'] // 60}h{e['minutes'] % 60:02d}m）")
-
-    # 即时成功：登记码头像；失败则都不登记，下轮重推
-    if instant_ok:
-        mark_seen(seen, new_items, new_hits, today,
-                  keep_posts=[i["post_id"] for i in push_items])
-        mark_avatars_seen(seen, new_avatars, today)
-        record_recap(seen, new_hits, new_avatars, today)   # 供晚报兜底汇总
-    # 日报成功：登记资讯并占槽；失败则资讯留到下一槽
-    if digest_ok:
-        mark_seen(seen, new_items, [], today, keep_posts=kept_ids)
-        slots[slot] = today
-        seen.setdefault("coverage", []).extend(entries)
-
-    record_run(seen, slot, int(instant_ok or digest_ok),
-               len(shown_items) if digest_ok else 0,
-               len(new_hits) if instant_ok else 0,
-               secs=time.time() - t0,
-               work_secs=time.time() - t0 - sleep_secs,
-               sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
-    prune_seen(seen)
-    save_seen(seen)
-    return 1 if (push_failed or failures >= total) else 0
+    # 两通道交织逻辑分别收进 push_instant_channel / push_digest_channel，
+    # 这里只负责汇总结果与收尾（finalize_run）。
+    instant_ok, instant_failed = push_instant_channel(
+        seen, today, new_items, new_hits, new_avatars,
+        push_items, instant_title, instant_body)
+    digest_ok, digest_failed, shown_items = push_digest_channel(
+        seen, slots, slot, today, new_items, push_items,
+        shown_ids, kept_ids, digest_title, digest_body)
+    return finalize_run(seen, slot, t0, sleep_secs, gap_min, funnel,
+                        instant_ok, digest_ok, shown_items, new_hits,
+                        instant_failed or digest_failed, failures, total)
 
 
 if __name__ == "__main__":

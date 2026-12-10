@@ -26,10 +26,11 @@ ALLOWED_GAMES = frozenset(("原神", "崩坏：星穹铁道", "绝区零"))
 
 
 def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
-                   fresh_hours=codes.FRESH_HOURS):
+                   fresh_hours=codes.FRESH_HOURS, risk=None):
     """返回 (alerts, 失败请求数, 总请求数)。
 
     alerts 每项：{post_id, title, game, url, created_at, keyword}
+    risk 可选：传入 list 则记录每个失败关键词的 retcode（与 mihoyo_codes 一致）。
     """
     now = time.time() if now is None else now
     cutoff = now - fresh_hours * 3600
@@ -43,11 +44,18 @@ def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
             data = http_json(codes.SEARCH_API + "?" + query)
         except Exception as e:
             failures += 1
+            if risk is not None:
+                risk.append({"source": f"头像搜索({keyword})", "retcode": None,
+                             "msg": str(e)[:160]})
             print(time.strftime("%H:%M:%S"), f"[WARN] 头像搜索 {keyword!r} 失败：{e}", flush=True)
             time.sleep(codes.PAUSE_SECONDS)
             continue
         if data.get("retcode") != 0:
             failures += 1
+            if risk is not None:
+                risk.append({"source": f"头像搜索({keyword})",
+                             "retcode": data.get("retcode"),
+                             "msg": str(data.get("message"))[:160]})
             print(time.strftime("%H:%M:%S"),
                   f"[WARN] 头像搜索 {keyword!r} retcode={data.get('retcode')} {data.get('message')}",
                   flush=True)

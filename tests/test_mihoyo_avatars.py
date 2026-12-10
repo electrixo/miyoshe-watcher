@@ -56,6 +56,27 @@ class AvatarTests(unittest.TestCase):
         self.assertIn("url", alerts[0])
         self.assertIn("game", alerts[0])
 
+    def test_failure_records_risk(self):
+        # 头像搜索失败要写入 risk（与兑换码一致），便于风控统计
+        risk = []
+        with mock.patch.object(av, "http_json",
+                               side_effect=RuntimeError("boom")), \
+                mock.patch.object(av.time, "sleep"):
+            alerts, fail, total = av.collect_alerts(keywords=("动态头像",), risk=risk)
+        self.assertEqual((len(alerts), fail, total), (0, 1, 1))
+        self.assertEqual(len(risk), 1)
+        self.assertIn("头像搜索", risk[0]["source"])
+        self.assertIsNone(risk[0]["retcode"])
+
+    def test_nonzero_retcode_records_risk(self):
+        risk = []
+        with mock.patch.object(av, "http_json",
+                               return_value={"retcode": 1034, "message": "captcha"}), \
+                mock.patch.object(av.time, "sleep"):
+            av.collect_alerts(keywords=("动态头像",), risk=risk)
+        self.assertEqual(len(risk), 1)
+        self.assertEqual(risk[0]["retcode"], 1034)
+
 
 if __name__ == "__main__":
     unittest.main()
