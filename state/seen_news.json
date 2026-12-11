@@ -4,6 +4,34 @@
   "80014570": "2026-12-10"
  },
  "codes": {
+  "4A5DU8BBHXT3": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "国际服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80183620"
+  },
+  "6WTK4PNELT4C": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80183620"
+  },
+  "7EBJM6NXLB28": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80183620"
+  },
+  "7SLDDQTSZESF": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "国际服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80183620"
+  },
   "AHA": {
    "first_seen": "2026-11-17",
    "game": "崩坏：星穹铁道",
@@ -73,6 +101,13 @@
    "region": "国际服",
    "score": 6,
    "url": "https://www.miyoushe.com/ys/article/79085650"
+  },
+  "HT4DV8SBYFTB": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "国际服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80183620"
   },
   "MWDX1204": {
    "first_seen": "2026-12-05",
@@ -242,6 +277,13 @@
    "score": 6,
    "url": "https://www.miyoushe.com/ys/article/79997300"
   },
+  "UWTJ4N7W5SLG": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80183620"
+  },
   "WANZHOU1202": {
    "first_seen": "2026-11-21",
    "game": "绝区零",
@@ -290,6 +332,13 @@
    "region": "",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79884348"
+  },
+  "XBGDGOGO": {
+   "first_seen": "2026-12-12",
+   "game": "星布谷地",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79908349"
   },
   "XBGDHYKBFX": {
    "first_seen": "2026-12-02",
@@ -1236,6 +1285,55 @@
   "80158548": "2026-12-11",
   "80161072": "2026-12-11"
  },
+ "recap": {
+  "2026-12-12": {
+   "avatars": {},
+   "codes": {
+    "4A5DU8BBHXT3": {
+     "game": "崩坏：星穹铁道",
+     "region": "国际服",
+     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
+     "url": "https://www.miyoushe.com/sr/article/80183620"
+    },
+    "6WTK4PNELT4C": {
+     "game": "崩坏：星穹铁道",
+     "region": "国服",
+     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
+     "url": "https://www.miyoushe.com/sr/article/80183620"
+    },
+    "7EBJM6NXLB28": {
+     "game": "崩坏：星穹铁道",
+     "region": "国服",
+     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
+     "url": "https://www.miyoushe.com/sr/article/80183620"
+    },
+    "7SLDDQTSZESF": {
+     "game": "崩坏：星穹铁道",
+     "region": "国际服",
+     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
+     "url": "https://www.miyoushe.com/sr/article/80183620"
+    },
+    "HT4DV8SBYFTB": {
+     "game": "崩坏：星穹铁道",
+     "region": "国际服",
+     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
+     "url": "https://www.miyoushe.com/sr/article/80183620"
+    },
+    "UWTJ4N7W5SLG": {
+     "game": "崩坏：星穹铁道",
+     "region": "国服",
+     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
+     "url": "https://www.miyoushe.com/sr/article/80183620"
+    },
+    "XBGDGOGO": {
+     "game": "星布谷地",
+     "region": "",
+     "title": "【公测攻略】星布谷地公测兑换码汇总",
+     "url": "https://www.miyoushe.com/ys/article/79908349"
+    }
+   }
+  }
+ },
  "runs": [
   {
    "at": "2026-11-30 20:17",
@@ -1477,6 +1575,26 @@
    "sleep_secs": 0.0,
    "slot": "morning",
    "work_secs": 54.2
+  },
+  {
+   "at": "2026-12-12 03:25",
+   "codes": 7,
+   "funnel": {
+    "avatar_got": 1,
+    "avatar_new": 0,
+    "code_got": 37,
+    "code_new": 7,
+    "news_fresh_min": 370,
+    "news_got": 90,
+    "news_new": 18
+   },
+   "gap_min": 990.2,
+   "posts": 0,
+   "pushed": 1,
+   "secs": 60.2,
+   "sleep_secs": 0.0,
+   "slot": "quiet",
+   "work_secs": 60.2
   }
  ],
  "slots": {
