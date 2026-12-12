@@ -110,6 +110,21 @@ class ExtractTests(unittest.TestCase):
         got = {h.code for h in c.find_codes(text)}
         self.assertEqual(got, {"冰之女皇安娜丝塔夏", "她所眷爱的世界", "冬宫侍影达妮卡"})
 
+    def test_hidden_substrings_of_full_codes_dropped(self):
+        # 2026-12-12 真实帖（80203144）：隐藏码规则从完整码切子串当新码
+        # （BBHXT ⊂ 4A5DU8BBHXT3）。只抑制隐藏码路径，不误杀其它路径真码。
+        text = ("国服前瞻兑换码：\n6WTK4PNELT4C\n7EBJM6NXLB28\n"
+                "国际服前瞻兑换码（Global Server）：\n4A5DU8BBHXT3\nHT4DV8SBYFTB\n")
+        got = {h.code for h in c.find_codes(text)}
+        for junk in ("PNELT", "BBHXT", "SBYFTB"):
+            self.assertNotIn(junk, got)
+        self.assertIn("4A5DU8BBHXT3", got)
+        self.assertIn("6WTK4PNELT4C", got)
+        # 星布谷地"短码是长码前缀"的真码不能误杀
+        got2 = {h.code for h in c.find_codes("具体兑换码：\nXBGD1204\nXBGD1204CC\n")}
+        self.assertIn("XBGD1204", got2)
+        self.assertIn("XBGD1204CC", got2)
+
     def test_listing_codes_from_json_body(self):
         # 2026-12-07 真实帖子（米游社79976315）：content 是 JSON 串，
         # 11 个兑换码逐行裸列、夹「奖励说明」行，大小写混合、7-12 位。

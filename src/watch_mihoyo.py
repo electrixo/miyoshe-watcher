@@ -565,12 +565,21 @@ def render(push_items, code_hits, today, avatar_alerts=None):
         icon = GAME_EMOJI.get(game)
         lines.append(f"### {icon + ' ' if icon else ''}{game}（{total}）{icon or ''}")
         if codes:
-            lines.append(f"#### 兑换码（{len(codes)}）")
+            # 按区域分组：国服 → 国际服 → 未标注，不同区域不混在一起
+            by_region = {}
             for hit in codes:
-                lines.append(f"- `{hit['code']}` · {hit.get('region') or '区域未标注'}")
-                if hit.get("title"):
-                    lines.append(f"  来源：[{hit['title'][:40]}]({hit.get('url') or ''})")
-            lines.append("")
+                region = hit.get("region") or "区域未标注"
+                by_region.setdefault(region, []).append(hit)
+            for region in ("国服", "国际服", "区域未标注"):
+                rows = by_region.get(region)
+                if not rows:
+                    continue
+                lines.append(f"#### 兑换码 · {region}（{len(rows)}）")
+                for hit in rows:
+                    lines.append(f"- `{hit['code']}`")
+                    if hit.get("title"):
+                        lines.append(f"  来源：[{hit['title'][:40]}]({hit.get('url') or ''})")
+                lines.append("")
         if avatars:
             lines.append(f"#### 动态头像（{len(avatars)}）")
             for a in avatars:

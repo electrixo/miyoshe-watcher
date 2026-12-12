@@ -442,15 +442,28 @@ def fetch_full_body(post_id):
 
 
 def find_codes(text):
-    """字母数字启发式 + 标注/书名号/中文列举/隐藏英文码，合并去重。"""
+    """字母数字启发式 + 标注/书名号/中文列举/隐藏英文码，合并去重。
+
+    隐藏码子串抑制（2026-12-12 帖 80203144）：`extract_hidden_ascii` 会从
+    完整码 `4A5DU8BBHXT3` 里切出 `BBHXT` 当新码推给用户。只对隐藏码规则
+    做子串抑制——其它路径的真码可能是子串（XBGD1204 ⊂ XBGD1204CC），不能误杀。
+    """
     hits = list(extract(text))
     have = {h.code for h in hits}
     for hit in (extract_marked(text) + extract_bracketed(text)
                 + extract_cn_list(text) + extract_heading_codes(text)
-                + extract_listing_codes(text) + extract_hidden_ascii(text)):
+                + extract_listing_codes(text)):
         if hit.code not in have:
             have.add(hit.code)
             hits.append(hit)
+    # 隐藏码：若是已识别码的子串则丢弃（have 随接受增长，也防隐藏码互相包含）
+    for hit in extract_hidden_ascii(text):
+        if hit.code in have:
+            continue
+        if any(hit.code != c and hit.code in c for c in have):
+            continue
+        have.add(hit.code)
+        hits.append(hit)
     return hits
 
 

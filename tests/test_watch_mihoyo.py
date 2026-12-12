@@ -175,9 +175,10 @@ class WantedTests(unittest.TestCase):
         self.assertLess(body.index("### 🚂 崩坏：星穹铁道（1）🚂"), body.index("### ✈️ 绝区零（1）✈️"))
         self.assertLess(body.index("### ✈️ 绝区零（1）✈️"), body.index("### 未识别游戏（1）"))
         # 码在原神大类内、公告小类之前
-        self.assertLess(body.index("#### 兑换码（1）"), body.index("#### 公告（1）"))
-        self.assertIn("`THEHEADMAID` · 国际服", body)
-        self.assertIn("`MWDX1204` · 区域未标注", body)
+        self.assertLess(body.index("#### 兑换码 · 国际服（1）"), body.index("#### 公告（1）"))
+        self.assertIn("`THEHEADMAID`", body)
+        self.assertIn("#### 兑换码 · 区域未标注（1）", body)
+        self.assertIn("`MWDX1204`", body)
         self.assertNotIn("[原神] [", body)
         self.assertIn("⚠️ 国服兑换码", body)
 
