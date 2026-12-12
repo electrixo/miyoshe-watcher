@@ -39,6 +39,13 @@
    "score": 6,
    "url": "https://www.miyoushe.com/sr/article/79221287"
   },
+  "BBHXT": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80203144"
+  },
   "CRYOARCHONAFS": {
    "first_seen": "2026-12-05",
    "game": "原神",
@@ -214,6 +221,13 @@
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79976315"
   },
+  "PNELT": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80203144"
+  },
   "PTPL1204": {
    "first_seen": "2026-12-07",
    "game": "",
@@ -249,12 +263,26 @@
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/80072004"
   },
+  "SBYFTB": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80203144"
+  },
   "SERVER": {
    "first_seen": "2026-12-05",
    "game": "原神",
    "region": "",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/80031893"
+  },
+  "SLDDQTSZESF": {
+   "first_seen": "2026-12-12",
+   "game": "崩坏：星穹铁道",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80203144"
   },
   "TAPTAP": {
    "first_seen": "2026-12-04",
@@ -1028,6 +1056,158 @@
    "published": "2026-12-10 18:00",
    "pushed": "2026-12-11 10:55",
    "type": "资讯"
+  },
+  {
+   "game": "原神",
+   "minutes": 1453,
+   "publish_hour": 18,
+   "published": "2026-12-11 18:10",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "原神",
+   "minutes": 1813,
+   "publish_hour": 12,
+   "published": "2026-12-11 12:10",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "原神",
+   "minutes": 1823,
+   "publish_hour": 12,
+   "published": "2026-12-11 12:00",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1353,
+   "publish_hour": 19,
+   "published": "2026-12-11 19:50",
+   "pushed": "2026-12-12 18:23",
+   "type": "公告"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 203,
+   "publish_hour": 15,
+   "published": "2026-12-12 15:00",
+   "pushed": "2026-12-12 18:23",
+   "type": "活动"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1463,
+   "publish_hour": 18,
+   "published": "2026-12-11 18:00",
+   "pushed": "2026-12-12 18:23",
+   "type": "活动"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 263,
+   "publish_hour": 14,
+   "published": "2026-12-12 14:00",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 323,
+   "publish_hour": 13,
+   "published": "2026-12-12 13:00",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 383,
+   "publish_hour": 12,
+   "published": "2026-12-12 12:00",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1268,
+   "publish_hour": 21,
+   "published": "2026-12-11 21:15",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1278,
+   "publish_hour": 21,
+   "published": "2026-12-11 21:05",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1288,
+   "publish_hour": 20,
+   "published": "2026-12-11 20:55",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1307,
+   "publish_hour": 20,
+   "published": "2026-12-11 20:36",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1318,
+   "publish_hour": 20,
+   "published": "2026-12-11 20:25",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1323,
+   "publish_hour": 20,
+   "published": "2026-12-11 20:20",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 1333,
+   "publish_hour": 20,
+   "published": "2026-12-11 20:10",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 1823,
+   "publish_hour": 12,
+   "published": "2026-12-11 12:00",
+   "pushed": "2026-12-12 18:23",
+   "type": "公告"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 1882,
+   "publish_hour": 11,
+   "published": "2026-12-11 11:01",
+   "pushed": "2026-12-12 18:23",
+   "type": "活动"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 1463,
+   "publish_hour": 18,
+   "published": "2026-12-11 18:00",
+   "pushed": "2026-12-12 18:23",
+   "type": "资讯"
   }
  ],
  "posts": {
@@ -1283,7 +1463,26 @@
   "80153030": "2026-12-10",
   "80153032": "2026-12-10",
   "80158548": "2026-12-11",
-  "80161072": "2026-12-11"
+  "80161072": "2026-12-11",
+  "80172231": "2026-12-12",
+  "80173371": "2026-12-12",
+  "80173379": "2026-12-12",
+  "80173559": "2026-12-12",
+  "80179611": "2026-12-12",
+  "80179613": "2026-12-12",
+  "80179812": "2026-12-12",
+  "80181986": "2026-12-12",
+  "80182638": "2026-12-12",
+  "80183048": "2026-12-12",
+  "80183204": "2026-12-12",
+  "80183593": "2026-12-12",
+  "80184162": "2026-12-12",
+  "80184476": "2026-12-12",
+  "80184760": "2026-12-12",
+  "80198128": "2026-12-12",
+  "80199586": "2026-12-12",
+  "80200950": "2026-12-12",
+  "80202223": "2026-12-12"
  },
  "recap": {
   "2026-12-12": {
@@ -1313,11 +1512,35 @@
      "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
      "url": "https://www.miyoushe.com/sr/article/80183620"
     },
+    "BBHXT": {
+     "game": "崩坏：星穹铁道",
+     "region": "",
+     "title": "【V4.8前瞻】4.8前瞻300星琼兑换码汇总（附国际服）",
+     "url": "https://www.miyoushe.com/sr/article/80203144"
+    },
     "HT4DV8SBYFTB": {
      "game": "崩坏：星穹铁道",
      "region": "国际服",
      "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
      "url": "https://www.miyoushe.com/sr/article/80183620"
+    },
+    "PNELT": {
+     "game": "崩坏：星穹铁道",
+     "region": "",
+     "title": "【V4.8前瞻】4.8前瞻300星琼兑换码汇总（附国际服）",
+     "url": "https://www.miyoushe.com/sr/article/80203144"
+    },
+    "SBYFTB": {
+     "game": "崩坏：星穹铁道",
+     "region": "",
+     "title": "【V4.8前瞻】4.8前瞻300星琼兑换码汇总（附国际服）",
+     "url": "https://www.miyoushe.com/sr/article/80203144"
+    },
+    "SLDDQTSZESF": {
+     "game": "崩坏：星穹铁道",
+     "region": "",
+     "title": "【V4.8前瞻】4.8前瞻300星琼兑换码汇总（附国际服）",
+     "url": "https://www.miyoushe.com/sr/article/80203144"
     },
     "UWTJ4N7W5SLG": {
      "game": "崩坏：星穹铁道",
@@ -1334,6 +1557,14 @@
    }
   }
  },
+ "risk": [
+  {
+   "at": "2026-12-12 18:23",
+   "msg": "GET https://bbs-api.miyoushe.com/post/wapi/searchPosts?keyword=%E5%85%91%E6%8D%A2%E7%A0%81&page_size=10 失败：URLError: <urlopen error timed out>",
+   "retcode": null,
+   "source": "搜索(兑换码)"
+  }
+ ],
  "runs": [
   {
    "at": "2026-11-30 20:17",
@@ -1595,10 +1826,30 @@
    "sleep_secs": 0.0,
    "slot": "quiet",
    "work_secs": 60.2
+  },
+  {
+   "at": "2026-12-12 18:23",
+   "codes": 4,
+   "funnel": {
+    "avatar_got": 1,
+    "avatar_new": 0,
+    "code_got": 33,
+    "code_new": 4,
+    "news_fresh_min": 203,
+    "news_got": 90,
+    "news_new": 19
+   },
+   "gap_min": 898.9,
+   "posts": 19,
+   "pushed": 1,
+   "secs": 313.5,
+   "sleep_secs": 0.0,
+   "slot": "evening",
+   "work_secs": 313.5
   }
  ],
  "slots": {
-  "evening": "2026-12-05",
+  "evening": "2026-12-12",
   "morning": "2026-12-11",
   "noon": "2026-12-10"
  }
