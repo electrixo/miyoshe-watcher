@@ -42,6 +42,14 @@ def hit(code="STARRAIL9A8B7C"):
         "source": "米游社搜索(兑换码)",
     }
 
+def official_event(pid="ev1", title="【有奖活动】显影，遇见你"):
+    return {
+        "post_id": pid, "title": title, "summary": "", "game": "崩坏：星穹铁道",
+        "type": "官方活动", "type_id": 4,
+        "url": f"https://www.miyoushe.com/sr/article/{pid}", "created_at": 1,
+    }
+
+
 def avatar(pid="av1", game="原神", title="动态头像来了"):
     return {
         "post_id": pid, "title": title, "game": game,
@@ -422,13 +430,19 @@ class MainTests(unittest.TestCase):
         av_patch = mock.patch.object(w.mihoyo_avatars, "collect_alerts", return_value=([], 0, 0))
         av_patch.start()
         self.addCleanup(av_patch.stop)
+        # 默认不抓官方活动，避免测试真实网络；测活动的用例单独覆盖
+        ev_patch = mock.patch.object(w.mihoyo_events, "collect_events", return_value=([], 0, 0))
+        ev_patch.start()
+        self.addCleanup(ev_patch.stop)
 
-    def run_main(self, items, failures=0, total=9, argv=None, codes=None, avatars=None):
+    def run_main(self, items, failures=0, total=9, argv=None, codes=None, avatars=None, events=None):
         codes = codes or ([], 0, 0)
         avatars = avatars or ([], 0, 0)
+        events = events or ([], 0, 0)
         with mock.patch.object(w, "collect", return_value=(items, failures, total)), \
                 mock.patch.object(w.mihoyo_codes, "collect_codes", return_value=codes), \
                 mock.patch.object(w.mihoyo_avatars, "collect_alerts", return_value=avatars), \
+                mock.patch.object(w.mihoyo_events, "collect_events", return_value=events), \
                 redirect_stdout(self.out):
             return w.main(argv or [])
 
@@ -573,6 +587,22 @@ class MainTests(unittest.TestCase):
         self.assertEqual(len(self.pushed), 2)
         self.assertIn("午报之后的新帖", self.pushed[-1][1])
         self.assertIn("晚报", self.pushed[-1][0])
+
+    def test_official_event_goes_to_digest_section(self):
+        # 官方活动并入日报，作为游戏大类下的「官方活动」小类
+        self.run_main([item("1001")])  # seed
+        self.out = StringIO()
+        self.pushed.clear()
+        code = self.run_main([item("1001"), official_event()])
+        self.assertEqual(code, 0)
+        self.assertEqual(len(self.pushed), 1)          # 只推日报一条，不单独即时推
+        self.assertIn("日报", self.pushed[0][0])
+        body = self.pushed[0][1]
+        self.assertIn("#### 官方活动（1）", body)
+        self.assertIn("显影，遇见你", body)
+        # 已登记，下轮不重复
+        seen, _ = w.load_seen()
+        self.assertIn("ev1", seen["posts"])
 
     def test_avatar_only_sends_single_avatar_message(self):
         # 只有头像（无码无资讯）：只发一条动态头像提醒，不再有空壳「新提醒」

@@ -40,6 +40,7 @@ import urllib.request
 
 import mihoyo_avatars
 import mihoyo_codes
+import mihoyo_events
 from mihoyo_http import TIMEOUT, UA, decode_body, http_json
 
 API_BASE = "https://bbs-api-static.miyoushe.com"
@@ -502,7 +503,7 @@ def mark_seen(seen, new_items, new_hits, today, keep_posts=None):
 # 早/午报每类最多展示条数；未展示的留给下一槽，不登记为已读。
 # 晚报是当天最后一槽，不限条数（per_type=None），一次清空积压，避免拖到次日。
 PER_TYPE_LIMIT = 3
-TYPE_ORDER = ("公告", "活动", "资讯")
+TYPE_ORDER = ("公告", "活动", "资讯", "官方活动")
 
 
 def pick_display(push_items, per_type=PER_TYPE_LIMIT):
@@ -761,16 +762,24 @@ def _run(argv, t0):
     # 动态头像提醒：单独一轮搜索，失败只降级，不影响主流程
     avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts(risk=risk)
     t_after_avatars = time.time()
+    # 官方活动（星铁 呜呜伯 uid=288909601）：并入资讯列表，作为日报「官方活动」小类
+    if codes_only:
+        event_items, event_failures, event_total = [], 0, 0
+    else:
+        event_items, event_failures, event_total = mihoyo_events.collect_events(risk=risk)
+    items.extend(event_items)
+    t_after_events = time.time()
     log(f"[耗时] 资讯抓取 {t_after_news - t0:.1f}s / "
         f"码搜索 {t_after_codes - t_after_news:.1f}s / "
-        f"头像搜索 {t_after_avatars - t_after_codes:.1f}s")
+        f"头像搜索 {t_after_avatars - t_after_codes:.1f}s / "
+        f"活动搜索 {t_after_events - t_after_avatars:.1f}s")
     sleep_secs = 0.0  # 夜间静默等待时长，record_run 时用于分离 work/sleep
     if timings:
         slowest = max(timings, key=lambda x: x["secs"])
         log(f"[源耗时] 最慢：{slowest['source']} {slowest['secs']}s"
             f"（{len(timings)} 源，合计 {sum(t['secs'] for t in timings):.1f}s）")
-    failures = news_failures + code_failures + avatar_failures
-    total = news_total + code_total + avatar_total
+    failures = news_failures + code_failures + avatar_failures + event_failures
+    total = news_total + code_total + avatar_total + event_total
     if news_total and news_failures == news_total:
         log("[ERROR] 资讯抓取全部失败（可能网络或接口异常）")
     if code_total and code_failures == code_total:
