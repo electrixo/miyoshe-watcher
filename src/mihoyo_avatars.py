@@ -24,6 +24,38 @@ ALLOWED_GAMES = frozenset(("原神", "崩坏：星穹铁道", "绝区零"))
 # 不做广告过滤：用户本意是「只要社区/官方发帖含『动态头像』就提醒」，
 # 标题带「礼包/上新」的官方活动帖也是有效提醒，过滤会漏掉。
 
+# 提问帖过滤（2026-12-14）。实测持续占用名额的那条候选是
+# 「挽昼的动态头像要怎么拿呀」（帖 80014570）——用户在问怎么拿，不是活动通知。
+# 每轮都搜到它、又因去重被跳过，纯噪声。
+# 规则刻意保守：只认「疑问语气」，不碰任何祈使/陈述句。
+# 用真实数据验证过（20 条「动态头像」搜索结果）：只有 1 条命中，且正是那条噪声；
+# 「别忘了兑换动态头像哦～」「可以兑换动态头像啦」「快去兑换！！」全部保留。
+QUESTION_MARKS = ("？", "?")
+# 都是明确的「在问」句式，不是陈述。宁可漏判也不要把通知帖误杀，
+# 所以只收这些强信号词，不收「的」「是」这类泛词。
+QUESTION_WORDS = ("怎么", "如何", "求问", "请问", "求助", "怎样才能", "咋",
+                  "有没有", "在哪", "哪里能", "哪换", "何时")
+# 标题末尾的这几个语气词才代表「在问」，避免「怎么都拿不到」这类陈述被误杀。
+QUESTION_TAILS = ("吗", "呢", "嘛")
+
+
+def is_question_title(title):
+    """标题是不是提问帖（用户在问怎么拿，而不是通知活动开了）。
+
+    1) 含问号 → 提问（无论位置，「怎么拿呀？」「有活动？」都算）
+    2) 含疑问词 → 提问（「怎么/如何/求问/请问/求助/怎样才能/咋」）
+    3) 以「吗/呢/嘛」结尾 → 提问（「这个还能拿吗」）
+    满足任一即视为提问。
+    """
+    text = str(title or "").strip()
+    if not text:
+        return False
+    if any(m in text for m in QUESTION_MARKS):
+        return True
+    if any(w in text for w in QUESTION_WORDS):
+        return True
+    return text.endswith(QUESTION_TAILS)
+
 
 def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
                    fresh_hours=codes.FRESH_HOURS, risk=None, games=None):
@@ -75,6 +107,10 @@ def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
                 continue
             title = str(post.get("subject") or "")
             body = str(post.get("content") or "")
+            # 提问帖不是活动通知：「XX动态头像要怎么拿呀」这类帖子每轮都会搜到，
+            # 又因去重永不推送，只会白占名额（详见 is_question_title）。
+            if is_question_title(title):
+                continue
             # 不做广告过滤：含「动态头像」的官方活动帖（哪怕标题带礼包/上新）也是有效提醒。
             # 只认三款游戏：先看搜索给的 game_id，再用标题/正文兜底识别
             game = codes.GAME_ID_MAP.get(post.get("game_id")) or codes.detect_game(title, body)

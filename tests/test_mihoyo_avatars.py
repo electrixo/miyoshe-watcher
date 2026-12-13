@@ -68,6 +68,54 @@ class AvatarTests(unittest.TestCase):
         self.assertIn("头像搜索", risk[0]["source"])
         self.assertIsNone(risk[0]["retcode"])
 
+    def test_question_titles_are_dropped(self):
+        # 帖 80014570「挽昼的动态头像要怎么拿呀」每轮都搜到、永不推送，纯噪声
+        posts = [post("1", "挽昼的动态头像要怎么拿呀", 8),
+                 post("2", "可以兑换动态头像了", 8)]
+        data = {"retcode": 0, "data": {"posts": posts}}
+        with mock.patch.object(av, "http_json", return_value=data), \
+                mock.patch.object(av.time, "sleep"):
+            alerts, _, _ = av.collect_alerts(keywords=("动态头像",))
+        self.assertEqual([a["post_id"] for a in alerts], ["2"])
+
+    def test_question_filter_keeps_normal_notices(self):
+        # 收紧不能误伤：这些全是有效提醒（含用户 12-10 提供的 5 个特征案例）
+        keep = [
+            "以防你错过了三「挽昼」动态头像",
+            "（二编：活动已过期）蕾米埃尔动态头像来了，走过路过不要错过！",
+            "白厄厨来锐评一下这个动态头像",
+            "真·绝版！1币领「白厄」限定动态头像",
+            "初代虚狩动态头像",
+            "快去兑换这个动态头像！！",
+            "别忘了兑换动态头像哦～",
+            "可以兑换动态头像框啦",
+            "3周年的白厄动态头像可以兑换了",
+            "丹恒动态头像可以兑换啦！方式和动态图附上！",
+            "兑换中心，换动态头像",
+            "赢得动态头像！",
+            "动态头像等你拿~",
+            "动态头像，记得换",
+        ]
+        for t in keep:
+            self.assertFalse(av.is_question_title(t), f"不该被过滤：{t}")
+
+    def test_question_title_rules(self):
+        ask = [
+            "挽昼的动态头像要怎么拿呀",     # 疑问词
+            "动态头像怎么获得？",           # 疑问词 + 问号
+            "有没有动态头像的兑换码",       # 疑问词
+            "求助：动态头像在哪换",         # 疑问词
+            "这个动态头像还能拿吗",         # 的/吗 结尾
+            "动态头像什么时候发呢",         # 呢 结尾
+            "动态头像咋拿",                 # 咋
+            "活动还有吗?",                  # 半角问号
+        ]
+        for t in ask:
+            self.assertTrue(av.is_question_title(t), f"应被过滤：{t}")
+        # 空标题不算提问（不能因为没标题就丢帖）
+        self.assertFalse(av.is_question_title(""))
+        self.assertFalse(av.is_question_title(None))
+
     def test_nonzero_retcode_records_risk(self):
         risk = []
         with mock.patch.object(av, "http_json",
