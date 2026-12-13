@@ -9,7 +9,7 @@
 ## TL;DR
 
 - 只做米游社的 Python 工具：福利监测 + 兑换码提醒（只读），可选自动签到（需 Cookie）。
-- 零第三方依赖，运行在 GitHub Actions；**186 个离线测试全绿**（`PYTHONPATH=src python -m unittest discover -s tests`）。
+- 零第三方依赖，运行在 GitHub Actions；**189 个离线测试全绿**（`PYTHONPATH=src python -m unittest discover -s tests`）。
 - 已验证：真实抓取、pushplus 送达、真实签到、Actions 定时运行。
 - 当前设计（2026-11-27 起「密打 + 分槽」）：单条 `7,37 * * * *`（48 点/天，实际兑现 4~5 次），
   脚本按北京时间早/午/晚报分槽去重。详见 [`slots-dispatch.md`](slots-dispatch.md)。
@@ -228,7 +228,7 @@ python src/checkin.py
 
 ## 10. 验收
 
-- [x] 186 个离线测试通过
+- [x] 189 个离线测试通过
 - [x] `--dry-run` 能预览且不写状态
 - [x] 配置 token 后能收到 pushplus
 - [x] `src/checkin.py --probe` 无 1034
@@ -980,3 +980,62 @@ WATCH_GAP_ALERT: ${{ vars.WATCH_GAP_ALERT }}
 `test_question_title_rules` 立刻挂出「有没有动态头像的兑换码」「动态头像在哪换」两条。
 是测试先写、规则后补——**先拿真实标题写断言，再调规则**，比反过来可靠得多。
 
+
+---
+
+### 12.29 头像收窄为「只在关注星铁时抓」（12-14）
+
+**起因**：用户给出明确的期望矩阵：
+
+| `WATCH_GAMES` | 关注游戏 | 资讯请求 | 码请求 | 头像 | 官方活动 |
+|---|---|---|---|---|---|
+| 不设 | 三款全开 | 9 | 3 | 抓 | 跑 |
+| `ys` | 原神 | 3 | 1 | **跳过** | 跳过 |
+| `zzz` | 绝区零 | 3 | 1 | **跳过** | 跳过 |
+| `ys,zzz` | 原神+绝区零 | 6 | 2 | **跳过** | 跳过 |
+| `sr` | 星铁 | 3 | 1 | 抓 | 跑 |
+
+即：**头像与官方活动挂同一套门槛**——只在关注星铁时才抓。此前头像跟的是
+「与白名单取交集」，所以 `WATCH_GAMES=ys` 仍会抓原神头像，不符合预期。
+
+**改动**（`watch_mihoyo.py`）：
+
+- 新增常量 `STARRAL = "崩坏：星穹铁道"`。原先这个中文全角冒号的字符串散在
+  多处手写（官方活动一处、测试多处），很容易敲成半角冒号而静默失配，收成一个常量。
+- 头像跳过条件从三个变四个，新增 `STARRAL not in games`：
+  ```python
+  if not avatars_on or codes_only or STARRAL not in games or not avatar_games:
+  ```
+- 日志分四路说明，能区分「用户主动关了头像」与「因为没关注星铁而不抓」——
+  这两件事排查方向完全不同，日志必须说清：
+  - `[开关] WATCH_AVATARS 已关闭，跳过动态头像抓取`
+  - `[开关] 未关注崩坏：星穹铁道，跳过动态头像抓取`
+  - `[开关] 关注游戏（…）都不在头像提醒范围，跳过头像抓取`
+  - `--codes-only` 不额外打日志（已有说明，避免刷屏）
+
+**语义提醒（写给未来的自己）**：这条规则让「只玩原神」的用户彻底收不到头像提醒，
+即使原神真出了动态头像活动。这是**用户的明确选择**，不是 bug。若将来要恢复成
+「按游戏各自抓头像」，改回 `avatar_games` 交集判断即可，但不许悄悄改。
+
+**实测**（真实网络 `--dry-run`）：
+
+```
+只开原神： [开关] 未关注崩坏：星穹铁道，跳过动态头像抓取
+          [耗时] 资讯 1.5s / 码 8.0s / 头像 0.0s / 活动 0.0s
+          [漏斗] 码 候选7/新2/重复5  → 兑换码照抽 2 个新码（THEHEAD/THEWORLDSH）
+
+只开星铁： [耗时] 资讯 1.6s / 码 7.7s / 头像 1.1s / 活动 1.1s
+          [漏斗] 头像 候选0/新0（提问帖已过滤 + 近期无新活动）
+```
+
+**测试** 186→**189 全过**（新增 3 个，`AvatarFollowsStarrailTests`）：
+- `test_matrix_matches_user_spec`：把上表五行逐行断言（请求数 + 头像/活动是否调用）
+- `test_skipping_avatar_does_not_touch_codes_or_news`：收窄头像后，资讯照抓、
+  兑换码照搜且仍带 `gids=["2"]`——用户要的正是「只留资讯+兑换码」
+- `test_avatar_off_log_is_specific`：日志必须是「未关注星铁」而非「WATCH_AVATARS 已关闭」
+
+**踩坑**：新测试一开始让整套测试从 1.45s 涨到 8.69s。原因是 `_run` 里 `collect()`
+每个 gid 都会 `time.sleep(PAUSE_SECONDS)`（0.3s），五个组合 × 9 次 ≈ 7.2s。
+修法不是删测试，而是 `mock.patch.object(w, "PAUSE_SECONDS", 0)` + 固定
+`current_slot`（否则夜间静默会真等 09:00）。改后 0.017s。
+**测试慢不要忍，先查清它在等什么**——真正拖慢的往往不是被测逻辑，而是防风控的暂停。

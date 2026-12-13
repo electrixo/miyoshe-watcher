@@ -206,6 +206,10 @@ def gap_alert_enabled(env=None):
 #   资讯（哪些 gid 要拉）、兑换码（按 gids 分游戏搜）、动态头像（过滤）、活动（星铁才跑）。
 # 签到不联动（CHECKIN_ENABLED 独立）：签到按账号已绑角色走，与「关注什么」是两件事。
 GAMES_ENV = "WATCH_GAMES"
+# 星铁是「官方活动」和「动态头像」两路的门槛（2026-12-14 用户确认）：
+# 那个博主只发星铁帖；头像也按「只关注哪款就只收哪款」处理。
+# 写死成常量，避免字符串在各处抄错（中文全角冒号很容易敲成半角）。
+STARRAL = "崩坏：星穹铁道"
 # 配置写中文名，也接受常见别名/英文缩写，省得用户去查游戏全名怎么写。
 GAME_ALIASES = {
     "原神": "原神", "ys": "原神", "genshin": "原神",
@@ -961,17 +965,24 @@ def _run(argv, t0):
         risk=risk, gids=gids or None)
     t_after_codes = time.time()
     # 动态头像提醒：单独一轮搜索，失败只降级，不影响主流程。
-    # 三个跳过条件：
+    # 四个跳过条件：
     #   1) WATCH_AVATARS=0 —— 功能开关（开源项目：有人不需要动态头像）；
     #   2) --codes-only    —— 这个 flag 的字面意思是「只搜兑换码」，此前却照样抓头像
     #      （HANDOFF §12.18 记过这个不一致），一并修掉：严格只搜码；
-    #   3) 关注游戏里一个都在头像白名单外（比如只关注星布谷地）—— 搜了也全是噪声。
+    #   3) 未关注崩坏：星穹铁道 —— 用户 2026-12-14 确认的规则（HANDOFF §12.29）：
+    #      头像只在关注星铁时才抓，与官方活动同一套门槛。用户只关心哪款游戏，
+    #      就只收哪款的通知，其余连请求都不发；
+    #   4) 关注游戏与头像白名单无交集 —— 搜了也全是噪声。
     avatar_games = tuple(g for g in games if g in mihoyo_avatars.ALLOWED_GAMES)
-    if not avatars_on or codes_only or not avatar_games:
+    if not avatars_on or codes_only or STARRAL not in games or not avatar_games:
         avatar_alerts, avatar_failures, avatar_total = [], 0, 0
         if not avatars_on:
             log("[开关] WATCH_AVATARS 已关闭，跳过动态头像抓取")
-        elif not avatar_games and not codes_only:
+        elif codes_only:
+            pass          # --codes-only 已在别处说明，不重复刷屏
+        elif STARRAL not in games:
+            log(f"[开关] 未关注{STARRAL}，跳过动态头像抓取")
+        else:
             log(f"[开关] 关注游戏（{'、'.join(games)}）都不在头像提醒范围，跳过头像抓取")
     else:
         avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts(
@@ -979,10 +990,10 @@ def _run(argv, t0):
     t_after_avatars = time.time()
     # 官方活动（星铁 呜呜伯 uid=288909601）：并入资讯列表，作为日报「官方活动」小类。
     # 该博主只发星铁活动，没关注星铁就没必要搜（省 2 个请求）。
-    if codes_only or "崩坏：星穹铁道" not in games:
+    if codes_only or STARRAL not in games:
         event_items, event_failures, event_total = [], 0, 0
         if not codes_only:
-            log("[开关] 未关注崩坏：星穹铁道，跳过官方活动抓取")
+            log(f"[开关] 未关注{STARRAL}，跳过官方活动抓取")
     else:
         event_items, event_failures, event_total = mihoyo_events.collect_events(risk=risk)
     items.extend(event_items)

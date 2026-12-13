@@ -1297,5 +1297,130 @@ XBGD4399ICON
         self.assertIn("XBGD1204CC", codes)
 
 
+class AvatarFollowsStarrailTests(unittest.TestCase):
+    """头像只在关注星铁时抓（用户 2026-12-14 确认的矩阵，见 HANDOFF §12.29）。
+
+    规则：头像和官方活动挂同一套门槛——只关注哪款就只收哪款的通知，
+    其余连请求都不发。原神/绝区零的头像活动不再单独推。
+    """
+
+    def _run_case(self, watch_games):
+        """返回 (请求数, 头像是否抓, 活动是否跑)。
+
+        固定时钟到午报时段：否则 _run 判定处于夜间静默，会真去等 09:00
+        （实测每条用例 +2.4s，五个组合叠加近 10s）。
+        """
+        old = os.environ.pop("WATCH_GAMES", None)
+        if watch_games:
+            os.environ["WATCH_GAMES"] = watch_games
+        news, avatars, events = [], [], []
+        try:
+            with mock.patch.object(w, "current_slot", lambda hour=None: ("noon", "午报")), \
+                    mock.patch.object(w, "PAUSE_SECONDS", 0), \
+                    mock.patch.object(w, "fetch_list",
+                                      side_effect=lambda gid, typ, ps: news.append(gid) or []), \
+                    mock.patch.object(w.mihoyo_codes, "collect_codes",
+                                      return_value=([], 0, 0)), \
+                    mock.patch.object(w.mihoyo_avatars, "collect_alerts",
+                                      side_effect=lambda **kw: avatars.append(1) or ([], 0, 0)), \
+                    mock.patch.object(w.mihoyo_events, "collect_events",
+                                      side_effect=lambda **kw: events.append(1) or ([], 0, 0)), \
+                    mock.patch.object(w, "load_seen",
+                                      return_value=({"posts": {}, "codes": {}}, True)), \
+                    mock.patch.object(w, "save_seen"), \
+                    redirect_stdout(StringIO()):
+                w._run([], 0)
+        finally:
+            os.environ.pop("WATCH_GAMES", None)
+            if old is not None:
+                os.environ["WATCH_GAMES"] = old
+        return news, bool(avatars), bool(events)
+
+    def test_matrix_matches_user_spec(self):
+        # 不设 = 三款全开：头像抓、活动跑
+        news, av, ev = self._run_case(None)
+        self.assertEqual(len(news), 9)
+        self.assertTrue(av)
+        self.assertTrue(ev)
+
+        # 只开原神：头像跳过、活动跳过
+        news, av, ev = self._run_case("ys")
+        self.assertEqual(len(news), 3)
+        self.assertFalse(av, "只开原神时不该抓头像")
+        self.assertFalse(ev)
+
+        # 只开绝区零：同上
+        news, av, ev = self._run_case("zzz")
+        self.assertEqual(len(news), 3)
+        self.assertFalse(av)
+        self.assertFalse(ev)
+
+        # 原神+绝区零（两款都不是星铁）：头像跳过、活动跳过
+        news, av, ev = self._run_case("原神,绝区零")
+        self.assertEqual(len(news), 6)
+        self.assertFalse(av, "只开原神+绝区零时不该抓头像")
+        self.assertFalse(ev)
+
+        # 只开星铁：头像抓、活动跑
+        news, av, ev = self._run_case("sr")
+        self.assertEqual(len(news), 3)
+        self.assertTrue(av)
+        self.assertTrue(ev)
+
+    def test_skipping_avatar_does_not_touch_codes_or_news(self):
+        # 收窄头像不能连带影响资讯和兑换码——用户要的正是「只留资讯+兑换码」
+        captured = {}
+
+        def fake_codes(**kw):
+            captured.update(kw)
+            return ([], 0, 0)
+
+        old = os.environ.pop("WATCH_GAMES", None)
+        os.environ["WATCH_GAMES"] = "ys"
+        try:
+            with mock.patch.object(w, "current_slot", lambda hour=None: ("noon", "午报")), \
+                    mock.patch.object(w, "collect", return_value=([], 0, 0)) as cl, \
+                    mock.patch.object(w.mihoyo_codes, "collect_codes", side_effect=fake_codes), \
+                    mock.patch.object(w.mihoyo_avatars, "collect_alerts",
+                                      side_effect=AssertionError("不该抓头像")), \
+                    mock.patch.object(w.mihoyo_events, "collect_events",
+                                      side_effect=AssertionError("不该抓活动")), \
+                    mock.patch.object(w, "load_seen",
+                                      return_value=({"posts": {}, "codes": {}}, True)), \
+                    mock.patch.object(w, "save_seen"), \
+                    redirect_stdout(StringIO()):
+                w._run([], 0)
+        finally:
+            os.environ.pop("WATCH_GAMES", None)
+            if old is not None:
+                os.environ["WATCH_GAMES"] = old
+        self.assertTrue(cl.called, "资讯必须照抓")
+        self.assertEqual(captured.get("gids"), ["2"], "兑换码照搜，且仍按关注游戏")
+
+    def test_avatar_off_log_is_specific(self):
+        # 日志要能区分「用户关了头像」和「因为没关注星铁而不抓」，否则排查很痛苦
+        old = os.environ.pop("WATCH_GAMES", None)
+        os.environ["WATCH_GAMES"] = "ys"
+        out = StringIO()
+        try:
+            with mock.patch.object(w, "current_slot", lambda hour=None: ("noon", "午报")), \
+                    mock.patch.object(w, "collect", return_value=([], 0, 0)), \
+                    mock.patch.object(w.mihoyo_codes, "collect_codes", return_value=([], 0, 0)), \
+                    mock.patch.object(w.mihoyo_avatars, "collect_alerts", return_value=([], 0, 0)), \
+                    mock.patch.object(w.mihoyo_events, "collect_events", return_value=([], 0, 0)), \
+                    mock.patch.object(w, "load_seen",
+                                      return_value=({"posts": {}, "codes": {}}, True)), \
+                    mock.patch.object(w, "save_seen"), \
+                    redirect_stdout(out):
+                w._run([], 0)
+        finally:
+            os.environ.pop("WATCH_GAMES", None)
+            if old is not None:
+                os.environ["WATCH_GAMES"] = old
+        log = out.getvalue()
+        self.assertIn("未关注崩坏：星穹铁道，跳过动态头像抓取", log)
+        self.assertNotIn("WATCH_AVATARS 已关闭", log)
+
+
 if __name__ == "__main__":
     unittest.main()
