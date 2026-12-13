@@ -427,13 +427,22 @@ class StateTests(unittest.TestCase):
 
     def test_gap_alert_threshold(self):
         seen = {"posts": {}, "codes": {}, "runs": [{"at": "2026-12-12 18:23"}]}
-        # 19h：低于 20h 阈值，不告警（正常波动）
-        self.assertEqual(w.check_dispatch_gap(seen, 19 * 60, "2026-12-13"), [])
-        # 21h：超阈值，告警
-        lines = w.check_dispatch_gap(seen, 21 * 60, "2026-12-13")
+        # 17.4h：实测跨夜空窗的最大值（12-10 17:31 → 12-11 10:55），必须不告警，
+        # 否则「睡得久一点」就报警，方案 C 的零噪音前提就没了。
+        self.assertEqual(w.check_dispatch_gap(seen, int(17.4 * 60), "2026-12-13"), [])
+        self.assertEqual(w.check_dispatch_gap(seen, 23 * 60, "2026-12-13"), [])
+        # 25h：确实超过一天没有派发，告警
+        lines = w.check_dispatch_gap(seen, 25 * 60, "2026-12-13")
         self.assertTrue(lines)
         self.assertIn("监控派发中断提醒", lines[0])
         self.assertIn("2026-12-12 18:23", "\n".join(lines))
+
+    def test_gap_alert_threshold_covers_observed_night_gap(self):
+        # 守护：阈值必须明显高于实测夜间空窗，否则会天天误报。
+        # 历史 gap（src/state 实测）：14.2 / 11.3 / 17.4 / 16.5 / 15.0 / 16.0 / 16.0
+        observed_max_h = 17.4
+        self.assertGreater(w.GAP_ALERT_HOURS, observed_max_h + 3,
+                           "阈值距实测夜间空窗余量不足 3h，会导致正常日误报")
 
     def test_gap_alert_cooldown(self):
         import time as _t
