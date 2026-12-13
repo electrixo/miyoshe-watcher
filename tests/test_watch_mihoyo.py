@@ -418,6 +418,48 @@ class StateTests(unittest.TestCase):
         self.assertFalse(first)
         self.assertEqual(loaded["meta"]["legacy"], "2026-11-24")
 
+    def test_gap_alert_switch(self):
+        # 默认开；0/false/off/no 关（用户要求做成可选可关的开关）
+        for v in ("", "1", "true", "yes", "on"):
+            self.assertTrue(w.gap_alert_enabled(v), v)
+        for v in ("0", "false", "OFF", "no", " 0 "):
+            self.assertFalse(w.gap_alert_enabled(v), v)
+
+    def test_gap_alert_threshold(self):
+        seen = {"posts": {}, "codes": {}, "runs": [{"at": "2026-12-12 18:23"}]}
+        # 19h：低于 20h 阈值，不告警（正常波动）
+        self.assertEqual(w.check_dispatch_gap(seen, 19 * 60, "2026-12-13"), [])
+        # 21h：超阈值，告警
+        lines = w.check_dispatch_gap(seen, 21 * 60, "2026-12-13")
+        self.assertTrue(lines)
+        self.assertIn("监控派发中断提醒", lines[0])
+        self.assertIn("2026-12-12 18:23", "\n".join(lines))
+
+    def test_gap_alert_cooldown(self):
+        import time as _t
+        seen = {"posts": {}, "codes": {}, "runs": [{"at": "2026-12-12 18:23"}],
+                "gap_alert": {"at": "2026-12-13 21:00", "gap_min": 1600}}
+        now = _t.mktime(_t.strptime("2026-12-13 23:00", "%Y-%m-%d %H:%M"))
+        # 2h 前刚发过，冷却 6h 内不再发
+        self.assertEqual(w.check_dispatch_gap(seen, 27 * 60, "2026-12-13", now=now), [])
+        # 7h 后可以再发
+        later = _t.mktime(_t.strptime("2026-12-14 04:00", "%Y-%m-%d %H:%M"))
+        self.assertTrue(w.check_dispatch_gap(seen, 27 * 60, "2026-12-13", now=later))
+
+    def test_gap_pending_survives_shrinking_gap(self):
+        # 夜间静默时判出中断只挂 pending；下一轮 gap 已变小，仍要能发出来，
+        # 否则「半夜断了一整天」这种最该提醒的情况会被永久丢掉。
+        seen = {"posts": {}, "codes": {}, "runs": [{"at": "2026-12-12 18:23"}],
+                "gap_pending": True}
+        self.assertTrue(w.check_dispatch_gap(seen, 60, "2026-12-13"))
+
+    def test_mark_gap_alert_records_stamp(self):
+        seen = {"posts": {}, "codes": {}}
+        w.mark_gap_alert(seen, 1300)
+        self.assertIn("gap_alert", seen)
+        self.assertEqual(seen["gap_alert"]["gap_min"], 1300.0)
+        self.assertTrue(seen["gap_alert"]["at"])
+
 
 class MainTests(unittest.TestCase):
     def setUp(self):

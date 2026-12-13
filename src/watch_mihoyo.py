@@ -165,6 +165,108 @@ def empty_seen():
     return {"posts": {}, "codes": {}}
 
 
+# ---- 派发健康度告警（2026-12-13，用户选的方案 C）--------------------
+# GitHub 的 schedule 是概率派发：cron 每 30 分钟一个点（一天 48 点），实测只兑现
+# 1~5 次/天。12-13 全天只兑现 1 次，三个槽位一个都没占上——内容本身没有新帖，
+# 但「那天到底有没有派发」用户无从知道。这里在下一轮成功运行时补一条告警。
+#
+# 开关：环境变量 WATCH_GAP_ALERT=0 关闭；不设或其它值则开启（默认开）。
+# 之所以默认开：告警只在「真的超时」时发，正常日不会打扰；显式设 0 才静默。
+GAP_ALERT_ENV = "WATCH_GAP_ALERT"
+GAP_ALERT_HOURS = 20.0     # 距上一轮超过该小时数视为派发中断（24h 内至少应有一次）
+GAP_ALERT_COOLDOWN_H = 6.0 # 同一中断最多每 6h 提醒一次，避免连轮刷屏
+
+
+def gap_alert_enabled(env=None):
+    """派发告警开关：WATCH_GAP_ALERT=0/false/off/no 关闭，其余（含未设）开启。"""
+    raw = (env if env is not None else os.environ.get(GAP_ALERT_ENV, ""))
+    return str(raw).strip().lower() not in ("0", "false", "off", "no")
+
+
+def check_dispatch_gap(seen, gap_min, today, now=None):
+    """判断本轮是否该发派发中断告警；返回告警行列表（空 = 不告警）。
+
+    pending 兜底：夜间静默时判定出中断只会记 pending（半夜不打扰），
+    由下一次非静默的运行真正发出——否则那轮 gap 已经变小，告警就永久丢了。
+    不写状态——由调用方在推送成功后调 mark_gap_alert 登记，避免推送失败也压掉告警。
+    """
+    pending = bool(seen.get("gap_pending"))
+    if gap_min is None and not pending:
+        return []
+    now = time.time() if now is None else now
+    gap_min = float(gap_min or 0)
+    gap_h = gap_min / 60.0
+    if gap_h < GAP_ALERT_HOURS and not pending:
+        return []
+    last = seen.get("gap_alert")
+    if isinstance(last, dict):
+        try:
+            last_t = time.mktime(time.strptime(str(last.get("at") or ""), "%Y-%m-%d %H:%M"))
+            if (now - last_t) / 3600 < GAP_ALERT_COOLDOWN_H:
+                return []
+        except (ValueError, TypeError):
+            pass
+    prev_at = str((seen.get("runs") or [{}])[-1].get("at") or "未知")
+    span = (f"**{gap_h:.0f}h{int(gap_min % 60):02d}m**" if gap_h >= 1
+            else "**未知**（可能跨天未成功运行）")
+    return [
+        f"## 监控派发中断提醒 {today}",
+        "",
+        f"上一轮运行是 **{prev_at}**，距本轮已 {span}"
+        f"（阈值 {GAP_ALERT_HOURS:.0f}h）。",
+        "",
+        "GitHub Actions 的定时派发是概率性的，这段空窗内的新内容可能没被及时推送。",
+        "本轮已恢复正常，缺失内容会随本轮结果补发。",
+        "",
+        "---",
+        "如需关闭此提醒：仓库 Variables 里设 `WATCH_GAP_ALERT=0`。",
+    ]
+
+
+def maybe_alert_gap(seen, gap_min, today, dry=False, now=None):
+    """派发中断告警：独立于日报/即时两个通道，不占槽、不影响去重。
+
+    返回 (是否已处理, 是否推送失败)。夜间静默只记 pending，不推送。
+    """
+    if not gap_alert_enabled():
+        return False, False
+    lines = check_dispatch_gap(seen, gap_min, today, now=now)
+    if not lines:
+        return False, False
+    body = "\n".join(lines)
+    slot, _ = current_slot()
+    if slot is None:
+        # 夜间静默：记 pending，等下一次白天运行再发（半夜不打扰）
+        seen["gap_pending"] = True
+        log("[告警] 检测到派发中断，但当前夜间静默，留到下一次白天运行再提醒")
+        return True, False
+    if dry:
+        print(body)
+        log("[告警] dry-run：仅打印派发中断提醒，不推送")
+        return True, False
+    title = f"米游社监控派发中断 {today}"
+    r = push(title, body)
+    if r is False:
+        log("[ERROR] 派发中断提醒推送失败，下轮重试")
+        return True, True
+    if r is None:
+        log("[告警] 未配置 PUSHPLUS_TOKEN，仅记录")
+        return True, False
+    log(f"[推送] 成功：{title}")
+    mark_gap_alert(seen, gap_min, now=now)
+    seen.pop("gap_pending", None)
+    return True, False
+
+
+def mark_gap_alert(seen, gap_min, now=None):
+    """登记已发过派发告警（用于冷却窗口）。"""
+    now = time.time() if now is None else now
+    seen["gap_alert"] = {
+        "at": time.strftime("%Y-%m-%d %H:%M", time.localtime(now)),
+        "gap_min": round(float(gap_min or 0), 1),
+    }
+
+
 def load_seen():
     """返回 (seen, 是否首次)。兼容旧格式（扁平 {post_id: 日期}）。
 
@@ -830,6 +932,15 @@ def _run(argv, t0):
             gap_min = max(0.0, (time.time() - prev_t) / 60)
         except (ValueError, KeyError, TypeError):
             pass
+    # 派发中断告警：独立通道，不占槽、不参与去重；必须在「无新增内容」提前返回之前跑，
+    # 否则内容真空的日子（news_new=0）永远等不到告警——那正是最需要它的时候。
+    gap_alarmed, gap_failed = False, False
+    if not first_run and not force_seed:
+        gap_alarmed, gap_failed = maybe_alert_gap(
+            seen, gap_min, today, dry=dry)
+        if gap_alarmed:
+            log(f"[告警] 本轮触发派发中断提醒（gap={gap_min/60:.1f}h）"
+                if gap_min is not None else "[告警] 本轮触发派发中断提醒（跨天未成功运行）")
     if risk:
         stamp = time.strftime("%Y-%m-%d %H:%M")
         seen.setdefault("risk", []).extend(dict(r, at=stamp) for r in risk)
@@ -902,7 +1013,7 @@ def _run(argv, t0):
             prune_seen(seen)
             save_seen(seen)
         log("本轮无新增内容")
-        return 0 if failures < total else 1
+        return 1 if (failures >= total or gap_failed) else 0
 
     # 夜间静默且本轮有资讯要推：能等到 09:00 就原地等，别把送达委托给下一次运行
     # （派发稀疏时下一次可能整天不来，见 HANDOFF §12.9）。
@@ -940,7 +1051,7 @@ def _run(argv, t0):
         if not dry:
             prune_seen(seen)
             save_seen(seen)
-        return 0 if failures < total else 1
+        return 1 if (failures >= total or gap_failed) else 0
 
     # ---- 即时消息：码 + 头像合并成一条 ----
     instant_title = instant_body = None
@@ -1001,7 +1112,7 @@ def _run(argv, t0):
         shown_ids, kept_ids, digest_title, digest_body)
     return finalize_run(seen, slot, t0, sleep_secs, gap_min, funnel,
                         instant_ok, digest_ok, shown_items, new_hits,
-                        instant_failed or digest_failed, failures, total)
+                        instant_failed or digest_failed or gap_failed, failures, total)
 
 
 if __name__ == "__main__":
