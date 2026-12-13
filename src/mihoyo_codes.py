@@ -12,7 +12,7 @@ import urllib.parse
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
-from mihoyo_http import http_json
+from mihoyo_http import http_json, search_posts
 
 SEARCH_API = "https://bbs-api.miyoushe.com/post/wapi/searchPosts"
 # 搜索接口把正文截断到 100 字符；码常在末尾（国际服段），必须补全文才抓得到。
@@ -42,7 +42,11 @@ GAME_ID_MAP = {
 # 注意 /ys/ 打开也返回 200，但那是同一份 SPA 外壳（md5 与 /planet/ 相同），
 # 仅凭 200 判断不了路径对错；能判断的是 /xbgd/ 404，说明路径段确实有校验。
 # 此前缺这一项时回退成 "ys"，导致已推送的 7 个星布谷地码来源链接全是错的。
-GAME_PATH = {1: "bh3", 2: "ys", 3: "bh2", 4: "bh3", 6: "sr", 8: "zzz", 10: "planet"}
+GAME_PATH = {1: "bh3", 2: "ys", 3: "bh2", 4: "wd", 6: "sr", 8: "zzz", 10: "planet"}
+# 注：4（未定事件簿）的路径是 "wd"，曾误写为 "bh3"。两者都在服务器白名单里
+# （都返回 200），所以 HTTP 状态码区分不出来，只能按官方社区地址判定：
+# miyoushe.com/wd = 未定事件簿社区，miyoushe.com/bh3 = 崩坏3 社区。
+# 此前因 DEFAULT_EXCLUDE 默认排除未定事件簿、它的码不产出，所以一直没暴露。
 
 # 区域关键词（2026-12-13 修正）：
 # 1) 去掉了 "usa"/"asia"/"euro" 这类裸英文词——它们是英文单词的子串，
@@ -584,27 +588,13 @@ def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
             params["gids"] = gid
         query = urllib.parse.urlencode(params)
         src = f"搜索({keyword}@{GAME_ID_MAP.get(int(gid), gid)})" if gid else f"搜索({keyword})"
-        try:
-            data = http_json(SEARCH_API + "?" + query)
-        except Exception as e:
+        # 失败处理收进 search_posts（与头像/活动共用一份），这里只管取数。
+        # label 直接用 src：它已含关键词与 gid，重复拼关键词会出现「搜索(兑换码) '兑换码'」。
+        data, failed = search_posts(
+            SEARCH_API + "?" + query, src,
+            risk=risk, pause=PAUSE_SECONDS, fetch=http_json)
+        if failed:
             failures += 1
-            if risk is not None:
-                risk.append({"source": src, "retcode": None,
-                             "msg": str(e)[:160]})
-            print(time.strftime("%H:%M:%S"), f"[WARN] {src} 失败：{e}", flush=True)
-            time.sleep(PAUSE_SECONDS)
-            continue
-
-        if data.get("retcode") != 0:
-            failures += 1
-            if risk is not None:
-                risk.append({"source": f"搜索({keyword})",
-                             "retcode": data.get("retcode"),
-                             "msg": str(data.get("message"))[:160]})
-            print(time.strftime("%H:%M:%S"),
-                  f"[WARN] 搜索 {keyword!r} retcode={data.get('retcode')} {data.get('message')}",
-                  flush=True)
-            time.sleep(PAUSE_SECONDS)
             continue
 
         # 按游戏搜时，接口偶尔会串味（返回非该 gid 的帖）：以 post.game_id 为准再挡一次。

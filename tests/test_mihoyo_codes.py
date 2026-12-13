@@ -442,10 +442,19 @@ class GamePathTests(unittest.TestCase):
         self.assertEqual(c.GAME_PATH[10], "planet")
 
     def test_known_paths_unchanged(self):
-        # 已有路径不能被误改：这些是长期验证过的
-        expect = {1: "bh3", 2: "ys", 3: "bh2", 4: "bh3", 6: "sr", 8: "zzz"}
+        # 已有路径不能被误改：这些是长期验证过的。
+        # 注意 4=未定事件簿 是 "wd" 不是 "bh3"（曾误写，靠官方社区地址判定：
+        # miyoushe.com/wd = 未定事件簿，/bh3 = 崩坏3。两者都返回 200，状态码区分不了）。
+        expect = {1: "bh3", 2: "ys", 3: "bh2", 4: "wd", 6: "sr", 8: "zzz", 10: "planet"}
         for gid, path in expect.items():
             self.assertEqual(c.GAME_PATH[gid], path, f"gid={gid} 路径被改了")
+
+    def test_paths_are_unique_per_game(self):
+        # 每个游戏应有独立路径段：两个 gid 共用同一路径说明映射写错了
+        # （4:b h3 与 1:bh3 撞车正是这个错）
+        paths = list(c.GAME_PATH.values())
+        self.assertEqual(len(paths), len(set(paths)),
+                         f"路径段重复，说明有 gid 映射错: {c.GAME_PATH}")
 
 
 if __name__ == "__main__":

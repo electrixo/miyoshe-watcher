@@ -49,3 +49,35 @@ def http_json(url, headers=None):
             if i < MAX_RETRY:
                 time.sleep(1.5 * (i + 1))
     raise RuntimeError(f"GET {url} 失败：{type(last).__name__}: {last}")
+
+
+def search_posts(url, label, risk=None, pause=0.0, fetch=None,
+                 log_prefix="[WARN]"):
+    """搜索接口的统一调用与失败处理，返回 (data, 失败数)。
+
+    抽出来的原因：兑换码 / 动态头像 / 官方活动三处各有一份几乎相同的
+    「请求失败 → 记 risk → 打 WARN → sleep → 跳过」和「retcode != 0 → 同上」，
+    复制了 3 份。以后调整失败策略只改这里一处。
+
+    fetch 必须由调用方传入自己的 http_json（如 `fetch=http_json`）：
+    这样测试 mock 模块内的 http_json 仍然生效，不用改测试。
+    """
+    fetch = fetch or http_json
+    try:
+        data = fetch(url)
+    except Exception as e:
+        if risk is not None:
+            risk.append({"source": label, "retcode": None, "msg": str(e)[:160]})
+        print(time.strftime("%H:%M:%S"), f"{log_prefix} {label} 失败：{e}", flush=True)
+        time.sleep(pause)
+        return None, 1
+    if data.get("retcode") != 0:
+        if risk is not None:
+            risk.append({"source": label, "retcode": data.get("retcode"),
+                         "msg": str(data.get("message"))[:160]})
+        print(time.strftime("%H:%M:%S"),
+              f"{log_prefix} {label} retcode={data.get('retcode')} {data.get('message')}",
+              flush=True)
+        time.sleep(pause)
+        return None, 1
+    return data, 0

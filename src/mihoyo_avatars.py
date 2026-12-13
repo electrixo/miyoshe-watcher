@@ -11,7 +11,7 @@ import time
 import urllib.parse
 
 import mihoyo_codes as codes
-from mihoyo_http import http_json
+from mihoyo_http import http_json, search_posts
 
 # 关键词就用这两个：实测搜索是标题+正文全文匹配，能覆盖各类标题写法。
 # 特征案例（用户 2026-12-10 提供，均含「动态头像」连续词）：
@@ -75,26 +75,11 @@ def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
     for keyword in keywords:
         total += 1
         query = urllib.parse.urlencode({"keyword": keyword, "page_size": page_size})
-        try:
-            data = http_json(codes.SEARCH_API + "?" + query)
-        except Exception as e:
+        data, failed = search_posts(
+            codes.SEARCH_API + "?" + query, f"头像搜索 {keyword!r}",
+            risk=risk, pause=codes.PAUSE_SECONDS, fetch=http_json)
+        if failed:
             failures += 1
-            if risk is not None:
-                risk.append({"source": f"头像搜索({keyword})", "retcode": None,
-                             "msg": str(e)[:160]})
-            print(time.strftime("%H:%M:%S"), f"[WARN] 头像搜索 {keyword!r} 失败：{e}", flush=True)
-            time.sleep(codes.PAUSE_SECONDS)
-            continue
-        if data.get("retcode") != 0:
-            failures += 1
-            if risk is not None:
-                risk.append({"source": f"头像搜索({keyword})",
-                             "retcode": data.get("retcode"),
-                             "msg": str(data.get("message"))[:160]})
-            print(time.strftime("%H:%M:%S"),
-                  f"[WARN] 头像搜索 {keyword!r} retcode={data.get('retcode')} {data.get('message')}",
-                  flush=True)
-            time.sleep(codes.PAUSE_SECONDS)
             continue
 
         for wrapper in (data.get("data") or {}).get("posts") or []:

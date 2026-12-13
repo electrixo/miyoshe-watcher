@@ -9,7 +9,7 @@
 ## TL;DR
 
 - 只做米游社的 Python 工具：福利监测 + 兑换码提醒（只读），可选自动签到（需 Cookie）。
-- 零第三方依赖，运行在 GitHub Actions；**189 个离线测试全绿**（`PYTHONPATH=src python -m unittest discover -s tests`）。
+- 零第三方依赖，运行在 GitHub Actions；**193 个离线测试全绿**（`PYTHONPATH=src python -m unittest discover -s tests`）。
 - 已验证：真实抓取、pushplus 送达、真实签到、Actions 定时运行。
 - 当前设计（2026-11-27 起「密打 + 分槽」）：单条 `7,37 * * * *`（48 点/天，实际兑现 4~5 次），
   脚本按北京时间早/午/晚报分槽去重。详见 [`slots-dispatch.md`](slots-dispatch.md)。
@@ -254,7 +254,7 @@ python src/checkin.py
 
 ## 10. 验收
 
-- [x] 189 个离线测试通过
+- [x] 193 个离线测试通过
 - [x] `--dry-run` 能预览且不写状态
 - [x] 配置 token 后能收到 pushplus
 - [x] `src/checkin.py --probe` 无 1034
@@ -1065,3 +1065,48 @@ WATCH_GAP_ALERT: ${{ vars.WATCH_GAP_ALERT }}
 修法不是删测试，而是 `mock.patch.object(w, "PAUSE_SECONDS", 0)` + 固定
 `current_slot`（否则夜间静默会真等 09:00）。改后 0.017s。
 **测试慢不要忍，先查清它在等什么**——真正拖慢的往往不是被测逻辑，而是防风控的暂停。
+
+---
+
+### 12.30 结构审查后的三处小修（12-14）
+
+用户要求「整体结构看下，是否健壮、是否值得优化；不要过度拆分、不要为了优化而优化」。
+结论是结构本身站得住（单向无环依赖、原子写状态、顶层不吞异常、单源失败隔离），
+**没有大动**。只修了三处小而实的：
+
+**① `GAME_PATH[4]` 写错：未定事件簿映射成 `bh3`（我上一轮引入的错误测试锁住了它）**
+
+4 号是未定事件簿，路径应是 `wd`，原来写 `bh3`（那是崩坏3，gid=1）。更糟的是
+我上一轮加的 `test_known_paths_unchanged` 把这个错值当「正确基线」断言了下来。
+
+未暴露的原因：`DEFAULT_EXCLUDE` 默认排除未定事件簿，它的码不产出，走不到这条映射。
+但只要放开排除项，链接就会错，而测试会替错误背书。
+
+判定依据：两个路径都返回 200（都在服务器白名单），**HTTP 状态码区分不出来**，
+只能按官方社区地址判断：`miyoushe.com/wd` = 未定事件簿，`/bh3` = 崩坏3。
+
+修法：`4: "wd"`，并把测试期望值改对，另加 `test_paths_are_unique_per_game`
+——两个 gid 共用同一路径段就是映射错的强信号（`4:bh3` 与 `1:bh3` 正是撞车）。
+
+**② 状态文件损坏时被静默吞掉**
+
+`load_seen` 的 `except Exception: pass` 会让损坏的状态当成「首次运行」，去重记录
+全部清零，且**没有任何提示**。首次运行不推送，所以损失有限，但「状态莫名重置」
+在排查时极难定位。改为：文件存在却读不出来时打一条 `[WARN]`；文件不存在保持静默
+（首次运行是正常状态，不该告警）。
+
+**③ 搜索失败处理重复 3 份 → 收进 `mihoyo_http.search_posts()`**
+
+`collect_codes` / `collect_alerts` / `collect_events` 各有一份约 15 行几乎相同的
+「请求异常 → 记 risk → 打 WARN → sleep → 跳过」+「retcode != 0 → 同上」。
+改成公共函数后，三个模块里 `risk.append` 从有变 **0**，各只剩 1 处 `failures += 1`。
+
+**关键设计点：`fetch` 必须由调用方传入**（`fetch=http_json`）。测试 mock 的是各模块
+自己的 `http_json` 名字，若函数内部直接引用 `mihoyo_http.http_json`，mock 会失效、
+6 个已有测试静默变成走真实网络。传进去就完全不破坏既有测试契约。
+
+**没做的事（避免过度设计）**：不拆 `watch_mihoyo.py`（1232 行）、不拆 `_run`（317 行，
+内部是线性流水线，复杂分支已拆进 push_* 与 finalize_run）、不引配置类/插件机制。
+单人维护 7 个文件，抽象层只会增加读代码的成本。
+
+**测试** 192→**193**，另 `test_known_paths_unchanged` 期望值修正。

@@ -10,7 +10,7 @@ import time
 import urllib.parse
 
 import mihoyo_codes as codes
-from mihoyo_http import http_json
+from mihoyo_http import http_json, search_posts
 
 OFFICIAL_UID = "288909601"
 # 搜索词：这两个实测能稳定命中该博主的活动帖（uid 在搜索结果里可直接拿到）
@@ -35,26 +35,11 @@ def collect_events(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
     for keyword in keywords:
         total += 1
         query = urllib.parse.urlencode({"keyword": keyword, "page_size": page_size})
-        try:
-            data = http_json(codes.SEARCH_API + "?" + query)
-        except Exception as e:
+        data, failed = search_posts(
+            codes.SEARCH_API + "?" + query, f"活动搜索 {keyword!r}",
+            risk=risk, pause=codes.PAUSE_SECONDS, fetch=http_json)
+        if failed:
             failures += 1
-            if risk is not None:
-                risk.append({"source": f"活动搜索({keyword})", "retcode": None,
-                             "msg": str(e)[:160]})
-            print(time.strftime("%H:%M:%S"), f"[WARN] 活动搜索 {keyword!r} 失败：{e}", flush=True)
-            time.sleep(codes.PAUSE_SECONDS)
-            continue
-        if data.get("retcode") != 0:
-            failures += 1
-            if risk is not None:
-                risk.append({"source": f"活动搜索({keyword})",
-                             "retcode": data.get("retcode"),
-                             "msg": str(data.get("message"))[:160]})
-            print(time.strftime("%H:%M:%S"),
-                  f"[WARN] 活动搜索 {keyword!r} retcode={data.get('retcode')} {data.get('message')}",
-                  flush=True)
-            time.sleep(codes.PAUSE_SECONDS)
             continue
 
         for wrapper in (data.get("data") or {}).get("posts") or []:

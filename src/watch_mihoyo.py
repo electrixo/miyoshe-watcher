@@ -375,8 +375,13 @@ def load_seen():
                     seen["recap"] = dict(data["recap"])
                 return seen, False
             return {"posts": dict(data), "codes": {}}, False
-    except Exception:
-        pass
+    except Exception as e:
+        # 状态损坏时退回 empty_seen，去重记录会清零。这在功能上是安全的
+        # （首次运行不推送），但必须留一条日志：否则「状态莫名重置」只能靠
+        # 翻 Actions 历史猜，非常难定位。文件不存在不算异常，静默即可。
+        if os.path.exists(STATE_PATH):
+            log(f"[WARN] 状态文件读取失败，按首次运行处理（去重记录将重置）："
+                f"{type(e).__name__}: {e}")
     return empty_seen(), True
 
 
