@@ -77,7 +77,7 @@
   "EB6BZW2FK4YV": {
    "first_seen": "2026-12-07",
    "game": "星布谷地",
-   "region": "",
+   "region": "国际服",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/80072004"
   },
@@ -98,7 +98,7 @@
   "HANVT5WDAL86": {
    "first_seen": "2026-12-06",
    "game": "",
-   "region": "",
+   "region": "国服",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79908349"
   },
@@ -245,14 +245,14 @@
   "PTPL1204COZY": {
    "first_seen": "2026-12-07",
    "game": "星布谷地",
-   "region": "",
+   "region": "国际服",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/80072004"
   },
   "PTPL1204MUFFIN": {
    "first_seen": "2026-12-07",
    "game": "星布谷地",
-   "region": "",
+   "region": "国际服",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/80072004"
   },
@@ -322,21 +322,21 @@
   "XBGD1204": {
    "first_seen": "2026-11-23",
    "game": "",
-   "region": "",
+   "region": "国服",
    "score": 4,
    "url": "https://www.miyoushe.com/ys/article/79269642"
   },
   "XBGD1204CC": {
    "first_seen": "2026-12-02",
    "game": "",
-   "region": "",
+   "region": "国服",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79884348"
   },
   "XBGD4399ICON": {
    "first_seen": "2026-12-02",
    "game": "",
-   "region": "",
+   "region": "国服",
    "score": 5,
    "url": "https://www.miyoushe.com/ys/article/79908349"
   },
@@ -1866,6 +1866,26 @@
    "sleep_secs": 0.0,
    "slot": "morning",
    "work_secs": 150.1
+  },
+  {
+   "at": "2026-12-14 00:41",
+   "codes": 0,
+   "funnel": {
+    "avatar_got": 1,
+    "avatar_new": 0,
+    "code_got": 37,
+    "code_new": 0,
+    "news_fresh_min": 2021,
+    "news_got": 91,
+    "news_new": 0
+   },
+   "gap_min": 860.2,
+   "posts": 0,
+   "pushed": 0,
+   "secs": 49.7,
+   "sleep_secs": 0.0,
+   "slot": "quiet",
+   "work_secs": 49.7
   }
  ],
  "slots": {
