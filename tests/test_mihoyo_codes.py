@@ -428,5 +428,25 @@ class CollectCodesTests(unittest.TestCase):
         self.assertEqual(len(hits), 1)
 
 
+class GamePathTests(unittest.TestCase):
+    """GAME_PATH 决定码来源链接的路径段，缺项会静默回退成 /ys/。"""
+
+    def test_every_known_gid_has_a_path(self):
+        # GAME_ID_MAP 能识别的游戏，GAME_PATH 都必须有对应路径段，
+        # 否则链接回退成 /ys/（星布谷地就这样错了很久，状态里 7 条链接全指错）
+        missing = set(c.GAME_ID_MAP) - set(c.GAME_PATH)
+        self.assertEqual(missing, set(), f"这些 gid 缺路径段，链接会错: {missing}")
+
+    def test_planet_is_the_path_for_xbgd(self):
+        # 2026-12-14 实测：/planet/article/<id> → 200，/xbgd/article/<id> → 404
+        self.assertEqual(c.GAME_PATH[10], "planet")
+
+    def test_known_paths_unchanged(self):
+        # 已有路径不能被误改：这些是长期验证过的
+        expect = {1: "bh3", 2: "ys", 3: "bh2", 4: "bh3", 6: "sr", 8: "zzz"}
+        for gid, path in expect.items():
+            self.assertEqual(c.GAME_PATH[gid], path, f"gid={gid} 路径被改了")
+
+
 if __name__ == "__main__":
     unittest.main()
