@@ -1021,12 +1021,14 @@ def _run(argv, t0):
     if failures:
         log(f"[WARN] 本轮有 {failures}/{total} 个请求失败")
 
-    # 评论区取码：保持默认关闭，不要开启（2026-12-08）。
-    # 潜伏 bug：mihoyo_comments.search_post_ids() 解析搜索接口用了 data["list"]，
-    # 但该接口实际返回的键是 "posts"（同项目 collect_codes 用的就是 posts），
-    # "list" 恒为空 → 即使设 MIHOYO_COMMENTS=1 也永远搜到 0 个帖子，整条旁路静默失效。
-    # 本次按用户要求「先关闭、代码旁加注释」，不修 bug；将来要启用须先把 list 改为 posts
-    # 并实测评论区接口（三条候选路径返回结构可能不同）。失败只记 WARN，不影响正文抓码。
+    # 评论区取码：保持默认关闭，不要开启（2026-12-14 复核后仍维持）。
+    # 之前记录的诊断是「把 list 改成 posts 就能用」——这是错的，改对也不通。
+    # 实测： COMMENT_PATHS 里三条路径全 404；可用接口是 /post/wapi/getPostReplies
+    #        （参数 post_id & gids & is_hot & order_type，**不需要 DS2 签名**）。
+    # 但打通后评论取码误报严重：评论区是口语化自由文本，find_codes 的裸列规则
+    # 会把 4-12 字中文短句当码（实测 5 个码帖里 2 个产出垃圾码），且假码会写入
+    # 去重表永久占位。启用前必须先设计过滤规则，属新功能而非改 bug。
+    # 详见 mihoyo_comments.py 文件头与 HANDOFF §12.31。失败只记 WARN，不影响正文抓码。
     if os.environ.get("MIHOYO_COMMENTS") == "1":
         try:
             import mihoyo_comments
