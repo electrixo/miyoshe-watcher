@@ -70,6 +70,11 @@ jobs:
       - name: 抓取并推送
         env:
           PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          # 功能开关。仓库 Variables 不会自动变成环境变量，必须在这里显式引用，
+          # 否则用户按 README 设了 Variables 也不生效（静默失效，最难排查）。
+          # 未设置时下面两个表达式都求值为空串，脚本按「默认开」处理，行为不变。
+          WATCH_AVATARS: ${{ vars.WATCH_AVATARS }}
+          WATCH_GAP_ALERT: ${{ vars.WATCH_GAP_ALERT }}
         # pipefail：tee 不能吞掉脚本的退出码
         run: |
           set -o pipefail

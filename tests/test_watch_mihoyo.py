@@ -728,6 +728,20 @@ class MainTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(any("动态头像提醒" in t for t, b in self.pushed))
 
+    def test_feature_enabled_defaults_on(self):
+        # 开源项目约定：新增功能默认开，老用户不设任何变量行为不变
+        for v in ("", "1", "true", "yes", "on"):
+            self.assertTrue(w.feature_enabled("WATCH_AVATARS", v), v)
+        for v in ("0", "false", "OFF", "no", " 0 "):
+            self.assertFalse(w.feature_enabled("WATCH_AVATARS", v), v)
+
+    def test_gap_alert_and_feature_share_semantics(self):
+        # 两个开关必须同一套语义，否则用户设 "false" 在一个生效在另一个不生效
+        for v in ("", "0", "false", "off", "no", "1", "yes"):
+            self.assertEqual(w.gap_alert_enabled(v),
+                             w.feature_enabled(w.GAP_ALERT_ENV, v), v)
+
+
     def test_evening_digest_recaps_todays_instant_pushes(self):
         # 早午报即时推过的码头像，晚报兜底汇总（即使本轮没新码头像）
         self.run_main([item("1001")])  # seed（午报槽）
@@ -1078,6 +1092,95 @@ class SlotWindowTests(unittest.TestCase):
         for hour, expected in cases.items():
             with self.subTest(hour=hour):
                 self.assertEqual(w.current_slot(hour), expected)
+
+
+class AvatarSwitchTests(unittest.TestCase):
+    """WATCH_AVATARS=0 时头像功能应完全静默（连抓取都不该发生）。"""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = os.path.join(self.tmp.name, "seen.json")
+        patches = [
+            mock.patch.object(w, "STATE_PATH", self.path),
+            mock.patch.object(w, "push", self._push),
+            mock.patch.object(w, "current_slot", lambda hour=None: ("noon", "午报")),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.pushed = []
+        self.out = StringIO()
+
+    def _push(self, title, body):
+        self.pushed.append((title, body))
+        return True
+
+    def run_main(self, argv=None, codes=None, avatars=None, items=None):
+        with mock.patch.object(w, "collect", return_value=(items or [], 0, 0)), \
+                mock.patch.object(w.mihoyo_codes, "collect_codes",
+                                  return_value=(codes or ([], 0, 0))), \
+                mock.patch.object(w.mihoyo_avatars, "collect_alerts",
+                                  return_value=(avatars or ([], 0, 0))), \
+                mock.patch.object(w.mihoyo_events, "collect_events",
+                                  return_value=([], 0, 0)), \
+                redirect_stdout(self.out):
+            return w.main(argv or [])
+
+    def test_off_skips_collect_entirely(self):
+        # 关掉的关键在于「不发请求」：不该为了一个不要的功能去冒 1034 风控风险
+        with mock.patch.object(w.mihoyo_avatars, "collect_alerts",
+                               side_effect=AssertionError("关闭时不应抓取头像")):
+            with mock.patch.dict(os.environ, {"WATCH_AVATARS": "0"}):
+                code = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("WATCH_AVATARS", self.out.getvalue())
+
+    def test_off_does_not_record_avatars_state(self):
+        with mock.patch.dict(os.environ, {"WATCH_AVATARS": "0"}):
+            self.run_main(avatars=([avatar("av1")], 0, 2))
+        seen, _ = w.load_seen()
+        self.assertEqual(seen.get("avatars") or {}, {})
+
+    def test_on_still_works(self):
+        self.run_main()  # seed
+        self.out = StringIO()
+        self.pushed.clear()
+        with mock.patch.dict(os.environ, {"WATCH_AVATARS": "1"}):
+            self.run_main(avatars=([avatar("av1")], 0, 2))
+        self.assertTrue(any("动态头像提醒" in t for t, _ in self.pushed))
+
+    def test_off_suppresses_recap_avatars_in_evening(self):
+        # 关闭前当天的 recap 里可能残留头像，晚报不能再借兜底漏出来
+        seen, _ = w.load_seen()
+        seen["recap"] = {"2099-01-01": {
+            "codes": {},
+            "avatars": {"av9": {"game": "绝区零", "title": "挽昼动态头像", "url": "u"}},
+        }}
+        w.save_seen(seen)
+        evening = lambda hour=None: ("evening", "晚报")
+        with mock.patch.object(w, "current_slot", evening), \
+                mock.patch.dict(os.environ, {"WATCH_AVATARS": "0"}):
+            self.out = StringIO()
+            # 用「今天」作为 recap key 才会命中，故直接改写
+            seen, _ = w.load_seen()
+            today = time.strftime("%Y-%m-%d")
+            seen["recap"] = {today: seen["recap"].pop("2099-01-01")}
+            w.save_seen(seen)
+            self.run_main(items=[item("9001")], codes=([hit()], 0, 5))
+        self.assertTrue(self.pushed, "晚报应推送一条日报")
+        digest = self.pushed[-1][1]
+        # 关掉头像只影响头像：同一份 recap 里的码必须照旧汇总进晚报
+        self.assertIn("STARRAIL9A8B7C", digest)
+        self.assertNotIn("挽昼动态头像", digest)
+
+    def test_codes_only_no_longer_collects_avatars(self):
+        # 旧行为：--codes-only 跳过资讯/活动，却照样抓头像（HANDOFF §12.18 记录的不一致）
+        with mock.patch.object(w.mihoyo_avatars, "collect_alerts",
+                               side_effect=AssertionError("--codes-only 不应抓头像")):
+            code = self.run_main(argv=["--codes-only"])
+        self.assertEqual(code, 0)
+
 
 
 if __name__ == "__main__":

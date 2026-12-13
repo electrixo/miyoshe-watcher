@@ -9,7 +9,7 @@
 ## TL;DR
 
 - 只做米游社的 Python 工具：福利监测 + 兑换码提醒（只读），可选自动签到（需 Cookie）。
-- 零第三方依赖，运行在 GitHub Actions；**160 个离线测试全绿**（`PYTHONPATH=src python -m unittest discover -s tests`）。
+- 零第三方依赖，运行在 GitHub Actions；**170 个离线测试全绿**（`PYTHONPATH=src python -m unittest discover -s tests`）。
 - 已验证：真实抓取、pushplus 送达、真实签到、Actions 定时运行。
 - 当前设计（2026-11-27 起「密打 + 分槽」）：单条 `7,37 * * * *`（48 点/天，实际兑现 4~5 次），
   脚本按北京时间早/午/晚报分槽去重。详见 [`slots-dispatch.md`](slots-dispatch.md)。
@@ -228,7 +228,7 @@ python src/checkin.py
 
 ## 10. 验收
 
-- [x] 160 个离线测试通过
+- [x] 170 个离线测试通过
 - [x] `--dry-run` 能预览且不写状态
 - [x] 配置 token 后能收到 pushplus
 - [x] `src/checkin.py --probe` 无 1034
@@ -773,9 +773,12 @@ def gap_alert_enabled(env=None):
 **为什么默认开而不是默认关**：告警只在真超时时触发，正常日零打扰；
 默认关等于「装了不用」，用户还得记得去开。显式设 0 才静默，符合「可选可关」。
 
-**关闭方式**（两种都行，无需改代码）：
-1. 仓库 Settings → Variables 加 `WATCH_GAP_ALERT=0`（yml 不读也该生效，脚本直读环境变量）；
-2. 或 `env: WATCH_GAP_ALERT: "0"` 写进 workflow。
+**关闭方式**：仓库 Settings → Variables 加 `WATCH_GAP_ALERT=0`。
+
+> ⚠️ 原文此处写「yml 不读也该生效」是**错的**，已在 §12.26 修正：
+> 仓库 Variables **不会**自动变成环境变量，必须在 workflow 的 `env`
+> 里显式写 `WATCH_GAP_ALERT: ${{ vars.WATCH_GAP_ALERT }}`。现在已补上，
+> 并加了契约测试 `test_feature_switches_are_wired_to_vars` 锁住这条链路。
 
 **验证**（本地构造 seen + 时间戳）：
 - `gap=2h` → `[]`；`gap=17.4h`（实测最大夜间空窗）→ `[]`；`gap=23h` → `[]`
@@ -794,3 +797,82 @@ def gap_alert_enabled(env=None):
 **关于 12-13 当天**：远端 `gap_min=958.7`（≈16h），24h 阈值下不触发——正确，
 16h 就是普通的一夜。但如果 12-14 拖到 **10:30 之后**才跑（gap 24.1h），会告警：
 从 12-13 10:21 起确实超过一天没人跑过，那是真中断，该报。
+
+### 12.26 动态头像做成可开关 + 修掉开关链路断裂（12-13）
+
+**起因**：用户提出「动态头像能作为独立功能吗？可以独立启用的，因为我这个是开源项目，
+我之前一直构思的功能想到有人并不需要」。先做审查再动手。
+
+**审查结论：解耦底子比预期好**，`mihoyo_avatars.py` 反向依赖主脚本 0 处
+（只借用 `mihoyo_codes` 的接口常量），`render(avatar_alerts=None)` 有默认值。
+实测强制 `collect_alerts` 返回 `([],0,0)`，主流程退出码 0、日报正常、码正常推
+→ **「关闭」这条路天然是通的**，不需要动渲染主逻辑。
+
+**按用户决策落地**：只做动态头像（不铺开到四个功能）、默认开（升级无感知）、
+顺便修 P0-1 链路。
+
+**改动**：
+
+1. 新增统一开关函数，与告警共用同一套语义（`0/false/off/no` 关闭）：
+
+```python
+AVATARS_ENV = "WATCH_AVATARS"
+
+def feature_enabled(name, env=None):
+    raw = env if env is not None else os.environ.get(name, "")
+    return str(raw).strip().lower() not in ("0", "false", "off", "no")
+
+def gap_alert_enabled(env=None):
+    return feature_enabled(GAP_ALERT_ENV, env)   # 复用，避免两套语义漂移
+```
+
+2. 抓取入口跳过（关键：**不是藏起推送，而是根本不发请求**）：
+
+```python
+if not avatars_on or codes_only:
+    avatar_alerts, avatar_failures, avatar_total = [], 0, 0
+    if not avatars_on:
+        log("[开关] WATCH_AVATARS 已关闭，跳过动态头像抓取")
+else:
+    avatar_alerts, ... = mihoyo_avatars.collect_alerts(risk=risk)
+```
+
+3. 晚报 recap 兜底也挡掉：关闭前当天的 `recap[today].avatars` 可能仍有残留，
+   不能借晚报再漏出来 → `if not avatars_on: recap_avatars = []`。
+
+**同时修掉两个既有问题**：
+
+- **P0：`WATCH_GAP_ALERT` 开关根本关不掉**（12-25 引入的疏漏）。
+  文档写「仓库 Variables 设 `WATCH_GAP_ALERT=0`」，但**仓库 Variables 不会自动
+  变成环境变量**，必须在 workflow 里显式写 `${{ vars.X }}`。实际 yml 的 `env:`
+  块只传了 `TZ` → 用户照文档设置也无效，且是**静默失效**（最难排查那类）。
+  修法：watch step 的 `env` 补两行，未设置时表达式求值为空串，脚本按默认开处理。
+
+```yaml
+WATCH_AVATARS: ${{ vars.WATCH_AVATARS }}
+WATCH_GAP_ALERT: ${{ vars.WATCH_GAP_ALERT }}
+```
+
+- **`--codes-only` 名不副实**（§12.18 就记过，一直没修）。实测确认它跳过资讯和活动、
+  **却照样抓头像**。加 `or codes_only` 一并修掉，让 flag 符合字面意思。
+
+**验证**（真实网络，同一环境下对比）：
+
+| | 头像搜索耗时 | 头像候选 | 资讯/码 |
+|---|---|---|---|
+| `WATCH_AVATARS=1`（默认） | 1.1s | 1 | 91 / 36 |
+| `WATCH_AVATARS=0` | **0.0s** | **0** | 91 / 36（不变） |
+
+关闭时日志出现 `[开关] WATCH_AVATARS 已关闭，跳过动态头像抓取`，
+且**省掉 2 个搜索请求**（单轮总请求 24 → 22），少一份 1034 风控暴露面。
+
+**测试** 161→**170 全过**（新增 9 个）：
+- `test_feature_enabled_defaults_on`（五值开 / 五值关）
+- `test_gap_alert_and_feature_share_semantics`（两开关语义必须一致，防漂移）
+- `AvatarSwitchTests` 5 个：关闭时 `collect_alerts` 抛异常即为失败（证明真没调用）、
+  关闭不写 `seen.avatars`、开启仍正常、关闭屏蔽 recap 头像、`--codes-only` 不抓头像
+- `test_feature_switches_are_wired_to_vars`（**锁住 P0-1**：yml 必须显式引用 vars）
+- `test_secrets_and_vars_are_not_confused`（开关别放错到 secrets 页面）
+
+**未做（用户明确只要头像）**：官方活动/资讯/兑换码暂未加开关。若日后要加，
+照 `feature_enabled("WATCH_XXX")` 复制即可，机制已就位。

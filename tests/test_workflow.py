@@ -88,6 +88,23 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertNotIn("--codes-only", self.watch,
                          "密打后不应再有 --codes-only 的调度分支")
 
+    def test_feature_switches_are_wired_to_vars(self):
+        """仓库 Variables 不会自动变成环境变量，必须在 workflow 里显式引用。
+
+        2026-12-13 踩过：文档写「Variables 里设 WATCH_GAP_ALERT=0 即可关闭」，
+        但 yml 的 env 块只传了 TZ，用户设了根本不生效，且是静默失效。
+        """
+        for name in ("WATCH_AVATARS", "WATCH_GAP_ALERT"):
+            self.assertIn(
+                f"{name}: ${{{{ vars.{name} }}}}", self.watch,
+                f"{name} 没有从 vars 传到 step env，用户按文档设置也不会生效",
+            )
+
+    def test_secrets_and_vars_are_not_confused(self):
+        # 功能开关是 Variables（非敏感），不该放进 secrets.*，否则用户会去错页面配置
+        for name in ("WATCH_AVATARS", "WATCH_GAP_ALERT"):
+            self.assertNotIn(f"secrets.{name}", self.text)
+
     def test_schedule_is_logged_for_diagnosis(self):
         self.assertIn("记录触发来源", self.watch)
         self.assertIn("schedule=${{ github.event.schedule }}", self.watch)

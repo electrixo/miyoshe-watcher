@@ -180,10 +180,22 @@ GAP_ALERT_HOURS = 24.0     # 距上一轮超过该小时数视为派发中断（
 GAP_ALERT_COOLDOWN_H = 6.0 # 同一中断最多每 6h 提醒一次，避免连轮刷屏
 
 
+# ---- 功能开关（2026-12-13）--------------------------------------------
+# 开源项目：有人只要兑换码，有人不需要动态头像。每个可选功能一个独立开关。
+# 统一语义（与 GAP_ALERT 一致）：0/false/off/no 关闭，未设或其它值开启。
+# 默认开是为了升级无感知——老用户不设任何变量，行为与现在完全一样。
+AVATARS_ENV = "WATCH_AVATARS"
+
+
+def feature_enabled(name, env=None):
+    """功能开关：<name>=0/false/off/no 关闭，未设或其它值开启（默认开）。"""
+    raw = env if env is not None else os.environ.get(name, "")
+    return str(raw).strip().lower() not in ("0", "false", "off", "no")
+
+
 def gap_alert_enabled(env=None):
     """派发告警开关：WATCH_GAP_ALERT=0/false/off/no 关闭，其余（含未设）开启。"""
-    raw = (env if env is not None else os.environ.get(GAP_ALERT_ENV, ""))
-    return str(raw).strip().lower() not in ("0", "false", "off", "no")
+    return feature_enabled(GAP_ALERT_ENV, env)
 
 
 def check_dispatch_gap(seen, gap_min, today, now=None):
@@ -222,8 +234,7 @@ def check_dispatch_gap(seen, gap_min, today, now=None):
         "本轮已恢复正常，缺失内容会随本轮结果补发。",
         "",
         "---",
-        "如需关闭此提醒：仓库 Variables 里设 `WATCH_GAP_ALERT=0`。",
-    ]
+        "如需关闭此提醒：仓库 Variables 里设 `WATCH_GAP_ALERT=0`。",    ]
 
 
 def maybe_alert_gap(seen, gap_min, today, dry=False, now=None):
@@ -874,6 +885,7 @@ def _run(argv, t0):
         return 1
 
     risk, timings = [], []
+    avatars_on = feature_enabled(AVATARS_ENV)
     if codes_only:
         items, news_failures, news_total = [], 0, 0
     else:
@@ -881,8 +893,17 @@ def _run(argv, t0):
     t_after_news = time.time()
     code_hits, code_failures, code_total = mihoyo_codes.collect_codes(risk=risk)
     t_after_codes = time.time()
-    # 动态头像提醒：单独一轮搜索，失败只降级，不影响主流程
-    avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts(risk=risk)
+    # 动态头像提醒：单独一轮搜索，失败只降级，不影响主流程。
+    # 两个跳过条件：
+    #   1) WATCH_AVATARS=0 —— 功能开关（开源项目：有人不需要动态头像）；
+    #   2) --codes-only    —— 这个 flag 的字面意思是「只搜兑换码」，此前却照样抓头像
+    #      （HANDOFF §12.18 记过这个不一致），一并修掉：严格只搜码。
+    if not avatars_on or codes_only:
+        avatar_alerts, avatar_failures, avatar_total = [], 0, 0
+        if not avatars_on:
+            log("[开关] WATCH_AVATARS 已关闭，跳过动态头像抓取")
+    else:
+        avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts(risk=risk)
     t_after_avatars = time.time()
     # 官方活动（星铁 呜呜伯 uid=288909601）：并入资讯列表，作为日报「官方活动」小类
     if codes_only:
@@ -1077,6 +1098,9 @@ def _run(argv, t0):
         shown, shown_ids = pick_display(push_items, per_type=per_type)
         # 晚报兜底：把当天 recap（含本轮即将推的）汇总进日报，让当天码头像有完整清单
         recap_codes, recap_avatars = recap_for_render(seen.get("recap"), today)
+        if not avatars_on:
+            # 功能已关：recap 里可能残留关闭前当天的头像，不能借晚报再漏出来
+            recap_avatars = []
         if push_instant:
             for h in new_hits:
                 if not any(c["code"] == h["code"] for c in recap_codes):
