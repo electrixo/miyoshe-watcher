@@ -500,6 +500,23 @@ def mark_seen(seen, new_items, new_hits, today, keep_posts=None):
         }
 
 
+def fill_missing_regions(seen, code_hits):
+    """回填历史状态里「区域未标注」的码。
+
+    码一旦登记就不再进 new_hits，所以早期把 region 记空的码（绝区零 WANZHOU1202
+    这类：先撞到无标注帖）永远补不上。这里用本轮抓到的区域信息就地补全，
+    只补空值、不动已有标注。返回补上的条数。
+    """
+    filled = 0
+    for hit in code_hits or ():
+        row = (seen.get("codes") or {}).get(hit["code"])
+        if row and not row.get("region") and hit.get("region"):
+            row["region"] = hit["region"]
+            filled += 1
+            log(f"[码] 补全区域 {hit['code']} → {hit['region']}")
+    return filled
+
+
 # 早/午报每类最多展示条数；未展示的留给下一槽，不登记为已读。
 # 晚报是当天最后一槽，不限条数（per_type=None），一次清空积压，避免拖到次日。
 PER_TYPE_LIMIT = 3
@@ -827,6 +844,8 @@ def _run(argv, t0):
     new_items, push_items = select_new(items, seen)
     new_hits = select_new_codes(code_hits, seen)
     new_avatars = select_new_avatars(avatar_alerts, seen)
+    # 已登记但区域为空的码就地补全（新码走 mark_seen，老码只能靠这里回填）
+    fill_missing_regions(seen, code_hits)
     # news_fresh_min：抓到的资讯里「最新一条」距今多少分钟。
     # 值越大说明快照越陈旧（抓取到的都是旧帖），用于识别「白天无新内容」的内容真空。
     # created_at 为秒级时间戳；全为 0/无资讯时记 -1（表示无法判断，区别于 0 分钟的「刚刚」）。

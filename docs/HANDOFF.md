@@ -610,3 +610,50 @@ MainTests 1 个（午报即时推→晚报无新码头像仍汇总出当天码�
 （63683360/70386634/79767277/77319673/75046501/77174135/74931293/80202223）
 参与方式写法不统一，且 75046501/77174135 正文是纯图片（content 仅 JSON imgs），
 无法可靠提取；用户最终放弃摘要，改为盯官方活动账号。
+
+### 12.23 兑换码区域两处修正：usage→usa 误判 + 首次出现定死（12-13）
+
+用户看模拟日报时发现「✈️ 绝区零（4）」里唯一一枚码落在「兑换码 · 区域未标注」，
+追问是不是没抓到区域。查真实帖子后确认是**逻辑缺口**，不是绝区零特例。
+
+**根因一（真 bug）：`usa` 是英文单词子串。**
+`REGION_RULES` 的国际服词表里有裸写 `usa` / `asia` / `euro`，
+`_nearest_region` 用 `text.rfind(word, start, pos)` 裸子串匹配，
+于是「使用方法 usage …」里的 `usa` 命中，把附近的码判成国际服。已复现：
+
+```
+'usage: GENSHIN9AB8CD7E'  ->  region=国际服    ← 错
+```
+
+修法：中文词继续子串匹配（不会误命中），英文区域标识抽成
+`REGION_ASCII_RE = (?<![A-Za-z])(?:asia|usa|euro|eu|na|cht|os_)(?![A-Za-z])`，
+带词边界 + `re.I`，在 `_nearest_region` 里与中文词一起比「距码最近」。
+顺带把 `global` / `international` / `港澳台` 补进中文词表（原来只有 `global server` 这种
+引导行能识别，正文里写 Global 反而漏）。
+
+**根因二：同一条码在多篇帖子出现，按「首次出现」定死区域。**
+实例 `WANZHOU1202`：米游姬官方前瞻帖 79682381 正文只有标题 + 码本身，
+一个「国服」字都没有 → region=None 登记进 seen；后到的汇总帖 79684200 写
+「国服：WANZHOU1202」，但码已在 seen，直接 `continue` 跳过，空区域永远补不上。
+
+修法两层：
+1. `collect_codes` 内把 `seen_code` 换成 `by_code` 字典，同码再遇时
+   **有标注覆盖无标注**（同标注不覆盖，保留先到的标题/URL）。单轮内即可补全。
+2. 新增 `watch_mihoyo.fill_missing_regions(seen, code_hits)`：跑在
+   `select_new_codes` 之后，把**历史状态**里 region 为空的码就地补全，
+   只补空值、不覆盖已有标注、不新增码。实测 dry-run 一轮补了 7 条
+   （EB6BZW2FK4YV/HANVT5WDAL86/PTPL1204COZY/PTPL1204MUFFIN/XBGD1204/XBGD1204CC/XBGD4399ICON）。
+
+**验证**：
+- 真实网络 `collect_codes(keywords=["绝区零 前瞻兑换码"], fresh_hours=60天)`
+  → `WANZHOU1202 region=国服`（URL 仍保留先到的 79682381）。
+- `usage` 不再误判；`Asia server` / `EU server` / `NA server` 仍判国际服。
+- 新增 4 个测试（test_mihoyo_codes 2 个：词边界、后到帖补区域；
+  test_watch_mihoyo 1 个：fill_missing_regions 只补空不覆盖；另 1 个词边界回归）。共 151 全过。
+
+**遗留（本次未动）**：
+- 全文接口 `getPostFull` 对部分帖子返回 `retcode=-1 请升级版本查看`（如 80182135），
+  只能回退到截断正文；密集请求会触发 `retcode=1034` 限流，需间隔几秒。
+- 星布谷地仍有 12 枚码「区域未标注」，来自汇总帖 79976315 的
+  「具体兑换码（可直接复制）：」逐行裸列段——该帖没有分区域引导行，
+  码本身也无国服/国际服差异，属**真实未标注**，不是 bug。

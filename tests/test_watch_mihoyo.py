@@ -375,6 +375,20 @@ class StateTests(unittest.TestCase):
         self.assertEqual(day["codes"]["ABC12345"]["game"], "原神")
         self.assertEqual(day["avatars"]["a1"]["title"], "动态头像来了")
 
+    def test_fill_missing_regions_backfills_only_empty(self):
+        # 早期把 region 记空的码（绝区零 WANZHOU1202）靠这里回填；已有标注不动
+        seen = {"posts": {}, "codes": {
+            "WANZHOU1202": {"first_seen": "2026-11-21", "region": ""},
+            "6WTK4PNELT4C": {"first_seen": "2026-12-12", "region": "国服"},
+        }}
+        hits = [dict(hit("WANZHOU1202"), region="国服"),
+                dict(hit("6WTK4PNELT4C"), region="国际服"),
+                dict(hit("NEWCODE1"), region="国服")]
+        self.assertEqual(w.fill_missing_regions(seen, hits), 1)
+        self.assertEqual(seen["codes"]["WANZHOU1202"]["region"], "国服")
+        self.assertEqual(seen["codes"]["6WTK4PNELT4C"]["region"], "国服")  # 不覆盖
+        self.assertNotIn("NEWCODE1", seen["codes"])                        # 不新增
+
     def test_recap_for_render_shape(self):
         recap = {"2026-12-10": {
             "codes": {"ABC1": {"game": "原神", "region": "国服", "title": "码帖", "url": "u"}},

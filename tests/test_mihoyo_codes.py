@@ -48,6 +48,14 @@ class ExtractTests(unittest.TestCase):
         hits = {h.code: h.region for h in c.extract(text)}
         self.assertEqual(hits, {"ABC1234567": "国服", "XYZ7654321": "国际服"})
 
+    def test_english_region_word_needs_boundary(self):
+        # "usage" 里含 "usa"：裸子串匹配会把码误判成国际服（2026-12-13 复现）
+        self.assertIsNone(c.extract("usage: GENSHIN9AB8CD7E")[0].region)
+        self.assertIsNone(c.extract("使用方法 usage 兑换码 GENSHIN9AB8CD7E")[0].region)
+        # 真区域标识仍要认出（大小写不敏感、需词边界）
+        self.assertEqual(c.extract("Asia server 兑换码 GENSHIN9AB8CD7E")[0].region, "国际服")
+        self.assertEqual(c.extract("NA server GENSHIN9AB8CD7E")[0].region, "国际服")
+
     def test_detect_game(self):
         self.assertEqual(c.detect_game("星穹铁道 兑换码"), "崩坏：星穹铁道")
         self.assertEqual(c.detect_game("绝区零签到"), "绝区零")
@@ -336,6 +344,25 @@ class CollectCodesTests(unittest.TestCase):
         b = post("p2", subject="另一个帖子")
         hits, _, _, _ = self.run_collect(payload([a, b]))
         self.assertEqual(len(hits), 1)
+
+    def test_later_post_fills_missing_region(self):
+        # 2026-12-13 真实案例：绝区零 WANZHOU1202 先在无标注的米游姬前瞻帖
+        # (79682381) 出现，后到的汇总帖 (79684200) 写「国服：」，旧逻辑按首次
+        # 出现定死 None → 日报永久「区域未标注」。
+        bare = post("p1", subject="绝区零3.4前瞻兑换码", content="WANZHOU1202",
+                    game_id=8)
+        marked = post("p2", subject="【绝区零3.4】前瞻兑换码",
+                      content="国服：WANZHOU1202", game_id=8)
+        hits, _, _, _ = self.run_collect(payload([bare, marked]))
+        self.assertEqual(len(hits), 1)
+        self.assertEqual(hits[0]["code"], "WANZHOU1202")
+        self.assertEqual(hits[0]["region"], "国服")
+
+    def test_region_not_overwritten_by_later_bare_post(self):
+        marked = post("p1", subject="国服兑换码", content="国服兑换码：STARRAIL9A8B7C")
+        bare = post("p2", subject="兑换码", content="STARRAIL9A8B7C")
+        hits, _, _, _ = self.run_collect(payload([marked, bare]))
+        self.assertEqual(hits[0]["region"], "国服")
 
     def test_nonzero_retcode_counts_as_failure(self):
         hits, failures, total, _ = self.run_collect({"retcode": 1034, "message": "captcha"})

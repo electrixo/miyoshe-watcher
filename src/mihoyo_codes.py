@@ -41,10 +41,19 @@ GAME_ID_MAP = {
 # 文章 ID 全局唯一，/ys/article/<id> 实测可访问（帖 79976315）。
 GAME_PATH = {1: "bh3", 2: "ys", 3: "bh2", 4: "bh3", 6: "sr", 8: "zzz"}
 
+# 区域关键词（2026-12-13 修正）：
+# 1) 去掉了 "usa"/"asia"/"euro" 这类裸英文词——它们是英文单词的子串，
+#    "usage:"/"使用方法" 里的 usa 会把码误判成国际服，"Asian server" 之外的
+#    普通英文也会误命中。改为带边界的形式（见 REGION_ASCII_RE）。
+# 2) 中文词逐字子串匹配仍然足够：这些词不会出现在码的上下文常句里。
 REGION_RULES = [
     ("国服", ("国服", "官服", "陆服", "米游社服", "cn_gf", "cn_qd")),
-    ("国际服", ("国际服", "海外服", "亚服", "美服", "欧服", "台港澳", "os_", "asia", "usa", "euro", "cht")),
+    ("国际服", ("国际服", "海外服", "亚服", "美服", "欧服", "台港澳", "港澳台",
+                "global", "international")),
 ]
+# 英文区域标识用词边界匹配（不分大小写），避免 usage→usa 这类子串误判。
+REGION_ASCII_RE = re.compile(
+    r"(?<![A-Za-z])(?:asia|usa|euro|eu|na|cht|os_)(?![A-Za-z])", re.I)
 
 GAME_RULES = [
     ("原神", ("原神", "提瓦特", "旅行者", "原石", "空月之歌", "至冬", "祈愿")),
@@ -169,6 +178,12 @@ def _nearest_region(text, pos, window=200):
             if idx >= 0 and pos - idx < best_dist:
                 best_dist = pos - idx
                 best = region
+    # 英文区域标识（asia/usa/euro/...）用词边界匹配，避免 usage→usa 之类子串误判
+    for m in REGION_ASCII_RE.finditer(text, start, pos):
+        dist = pos - m.start()
+        if dist < best_dist:
+            best_dist = dist
+            best = "国际服"
     return best
 
 
@@ -478,7 +493,7 @@ def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
     excluded = {str(g).strip() for g in (exclude or DEFAULT_EXCLUDE)}
 
     hits, failures, total = [], 0, 0
-    seen_pid, seen_code = set(), set()
+    seen_pid, by_code = set(), {}
 
     for keyword in keywords or DEFAULT_KEYWORDS:
         total += 1
@@ -534,14 +549,22 @@ def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
             path = GAME_PATH.get(post.get("game_id"), "ys")
             url = f"https://www.miyoushe.com/{path}/article/{post_id}"
             for hit in find_codes(f"{title}\n{body}"):
-                if hit.code in seen_code:
+                # 同一条码可能出现在多篇帖子里：先撞到的那篇没写区域、后到的写了，
+                # 旧逻辑按首次出现定死 region，于是永久「区域未标注」
+                # （实例：绝区零 WANZHOU1202，帖 79682381 无标注 → 79684200 写「国服：」）。
+                # 改为「有标注的覆盖无标注的」，同标注不覆盖（先到的标题/URL 保留）。
+                old = by_code.get(hit.code)
+                if old is not None:
+                    if old["region"] is None and hit.region:
+                        old["region"] = hit.region
                     continue
-                seen_code.add(hit.code)
-                hits.append({
+                row = {
                     "code": hit.code, "region": hit.region, "score": hit.score,
                     "game": game, "title": title, "url": url,
                     "source": f"米游社搜索({keyword})",
-                })
+                }
+                by_code[hit.code] = row
+                hits.append(row)
         time.sleep(PAUSE_SECONDS)
 
     hits.sort(key=lambda h: (h["game"] or "", h["code"]))
