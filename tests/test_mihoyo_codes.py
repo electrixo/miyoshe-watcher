@@ -189,6 +189,35 @@ class ExtractTests(unittest.TestCase):
         none = c.extract_listing_codes("具体兑换码（可直接复制）：\nABCDEFGH\n")
         self.assertEqual([(h.code, h.region) for h in none], [("ABCDEFGH", None)])
 
+    def test_intro_codes_title_guided_bare_code_is_cn(self):
+        # 2026-12-13 用户给的官方前瞻帖：标题即引导，次行一个裸码，全文无区域字样。
+        # 79682381 / 78821372 / 79681345 三篇都是这形态，旧逻辑 region=None →
+        # 日报「区域未标注」。同码在 79684200 明确写「国服：」，故按国服处理。
+        self.assertEqual(
+            [(h.code, h.region) for h in c.find_codes(
+                "绝区零3.4前瞻兑换码_(米游姬-撒花)\nWANZHOU1202\n「独家频段」…")],
+            [("WANZHOU1202", "国服")])
+        self.assertEqual(
+            [(h.code, h.region) for h in c.find_codes(
+                "绝区零3.3前瞻兑换码_(米游姬-撒花)\nPHOENIX1021\n「独家频段」…")],
+            [("PHOENIX1021", "国服")])
+        self.assertEqual(
+            [(h.code, h.region) for h in c.find_codes("兑换码\nWANZHOU1202\n有效期至…")],
+            [("WANZHOU1202", "国服")])
+
+    def test_intro_codes_not_applied_to_listing_heading(self):
+        # 反例：星布谷地 79976315「具体兑换码（可直接复制）：」后逐行裸列，
+        # 该帖没有任何区域信息，不能因为引导行含「兑换码」就硬判国服。
+        hits = c.find_codes("具体兑换码（可直接复制）：\nXBGD1204\n「奇物海哨×10」\nXBGD666\n")
+        self.assertEqual([(h.code, h.region) for h in hits],
+                         [("XBGD1204", None), ("XBGD666", None)])
+
+    def test_intro_codes_skip_digit_only_and_hash(self):
+        # 次行是日期/版本号或 32 位 hash 时不认
+        self.assertEqual(c.extract_intro_codes("兑换码\n20261213\n"), [])
+        self.assertEqual(
+            c.extract_intro_codes("兑换码\n" + "A" * 32 + "\n"), [])
+
     def test_listing_codes_stop_at_section_heading(self):
         # 2026-12-07 真实帖（米游社79998415）：兑换码列表后紧跟「卡池：」章节，
         # 其下的「上半女皇达妮卡」「下半法尔伽尼可」是卡池描述，不能当码。

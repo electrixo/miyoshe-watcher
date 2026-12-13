@@ -353,6 +353,53 @@ def extract_heading_codes(text):
     return hits
 
 
+def extract_intro_codes(text):
+    """抽取「标题即引导 + 次行一个裸英数码」的官方前瞻帖写法。
+
+    真实案例（绝区零官方/米游姬，2026-12-13 用户提供的四篇）：
+    - 79682381 标题「绝区零3.4前瞻兑换码」→ 次行 `WANZHOU1202`
+    - 78821372 标题「绝区零3.3前瞻兑换码」→ 次行 `PHOENIX1021`
+    - 79681345 标题「兑换码」         → 次行 `WANZHOU1202`
+    这三篇全篇不写「国服/国际服」，`_nearest_region` 只能给 None，日报里就落到
+    「区域未标注」。但同一枚码在 79684200 明确写作「国服：WANZHOU1202」，
+    78805262 写作「国服兑换码：phoenix1021」——**官方前瞻帖的裸码就是国服码**，
+    国际服码必然带标注或走 PTPL/JRNY2SKY 这类前缀。
+
+    因此这类「标题即引导 + 紧邻次行裸英数码」按国服处理（score=5，与
+    extract_listing_codes 同档，低于「标注区域」的 6）。
+    只认紧邻的**第一行**：更远的行可能是正文里的卡池/版本号，不猜。
+
+    引导行必须像**标题**：含「兑换码」、不太长、且**不以冒号结尾**。
+    这样能排除「具体兑换码（可直接复制）：」这类列表引导行——那是
+    extract_listing_codes 的地盘，那种帖的码没有区域标注，不该硬套国服。
+    标题常带后缀表情（「绝区零3.4前瞻兑换码_(米游姬-撒花)」），故用包含而非结尾判断。
+    引导行自带「国际服/Global」时改判国际服。
+    """
+    hits, seen = [], set()
+    lines = [ln.strip() for ln in (text or "").split("\n") if ln.strip()]
+    for i, line in enumerate(lines):
+        if "兑换码" not in line or len(line) > 25:
+            continue
+        if line.endswith(("：", ":")):
+            continue          # 列表引导行交给 extract_listing_codes
+        if i + 1 >= len(lines):
+            continue
+        nxt = lines[i + 1]
+        if not re.fullmatch(r"[A-Za-z0-9]{6,32}", nxt):
+            continue
+        code = nxt.upper()
+        if code in seen or code in STOPWORDS or _looks_like_hash(code):
+            continue
+        if code.isdigit() or not any(c.isalpha() for c in code):
+            continue          # 纯数字（日期/版本号）不是码
+        low = line.lower()
+        region = "国际服" if ("国际服" in line or "global" in low
+                             or "international" in low) else "国服"
+        seen.add(code)
+        hits.append(CodeHit(code, region, 5, ("标题引导次行裸码",)))
+    return hits
+
+
 def extract_listing_codes(text):
     """抽取「兑换码汇总」帖中，引导行后逐行裸列的兑换码。
 
@@ -467,10 +514,17 @@ def find_codes(text):
     have = {h.code for h in hits}
     for hit in (extract_marked(text) + extract_bracketed(text)
                 + extract_cn_list(text) + extract_heading_codes(text)
-                + extract_listing_codes(text)):
+                + extract_intro_codes(text) + extract_listing_codes(text)):
         if hit.code not in have:
             have.add(hit.code)
             hits.append(hit)
+            continue
+        # 同帖内同码：extract() 先按位置给出 region（常为 None），后到的结构化规则
+        # 更可信（如「标题引导次行裸码」判国服）。只补空，不推翻已有标注。
+        for h in hits:
+            if h.code == hit.code and h.region is None and hit.region:
+                hits[hits.index(h)] = CodeHit(h.code, hit.region, h.score, h.reasons)
+                break
     # 隐藏码：若是已识别码的子串则丢弃（have 随接受增长，也防隐藏码互相包含）
     for hit in extract_hidden_ascii(text):
         if hit.code in have:
