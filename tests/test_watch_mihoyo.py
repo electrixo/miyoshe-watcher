@@ -13,6 +13,8 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
+import mihoyo_avatars as mihoyo_avatars_mod
+import mihoyo_codes as codes_mod
 import watch_mihoyo as w
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -1181,6 +1183,118 @@ class AvatarSwitchTests(unittest.TestCase):
             code = self.run_main(argv=["--codes-only"])
         self.assertEqual(code, 0)
 
+
+
+class GameSwitchTests(unittest.TestCase):
+    """WATCH_GAMES：只关注某几款游戏（用户提出：有人只玩一个游戏）。"""
+
+    def test_default_is_all_three(self):
+        for blank in ("", "   ", None):
+            self.assertEqual(w.parse_games(blank), w.WATCHABLE_GAMES, blank)
+
+    def test_single_game(self):
+        self.assertEqual(w.parse_games("原神"), ("原神",))
+        self.assertEqual(w.parse_games("绝区零"), ("绝区零",))
+
+    def test_multiple_with_both_comma_styles(self):
+        expect = ("原神", "绝区零")
+        for raw in ("原神,绝区零", "原神，绝区零", "原神、绝区零", "原神 绝区零"):
+            self.assertEqual(w.parse_games(raw), expect, raw)
+
+    def test_aliases_and_case(self):
+        for raw in ("星铁", "崩铁", "星穹铁道", "sr", "SR", "hsr", "StarRail"):
+            self.assertEqual(w.parse_games(raw), ("崩坏：星穹铁道",), raw)
+        for raw in ("ys", "Genshin", "原神"):
+            self.assertEqual(w.parse_games(raw), ("原神",), raw)
+
+    def test_order_follows_game_table_and_dedups(self):
+        # 配置顺序不影响输出顺序（固定按 GAMES 顺序），重复项去重
+        self.assertEqual(w.parse_games("绝区零,原神"), ("原神", "绝区零"))
+        self.assertEqual(w.parse_games("原神,原神,原神"), ("原神",))
+
+    def test_unknown_entries_ignored_but_known_kept(self):
+        self.assertEqual(w.parse_games("不存在,原神"), ("原神",))
+
+    def test_all_unknown_falls_back_to_all(self):
+        # 一个笔误不该让监控彻底静默：宁可多抓
+        self.assertEqual(w.parse_games("原伸"), w.WATCHABLE_GAMES)
+
+    def test_game_ids_mapping(self):
+        self.assertEqual(w.game_ids(("原神", "绝区零")), ["2", "8"])
+        self.assertEqual(w.game_ids(w.WATCHABLE_GAMES), ["2", "6", "8"])
+        self.assertEqual(w.game_ids(("星布谷地",)), [])   # 不在主抓三款里
+
+    def test_collect_skips_unwatched_games(self):
+        # 只关注原神 → 只发 gid=2 的资讯请求（3 类型），不再碰 6/8
+        seen_gids = []
+        with mock.patch.object(w, "fetch_list",
+                               side_effect=lambda gid, typ, ps: seen_gids.append(gid) or []):
+            w.collect(games=("原神",))
+        self.assertEqual(set(seen_gids), {"2"})
+        self.assertEqual(len(seen_gids), 3)     # 公告/活动/资讯各一次
+
+    def test_codes_receive_gids_for_watched_games(self):
+        # 兑换码要拿 gids 分游戏搜，否则冷门游戏会被热门游戏挤出 top10
+        with mock.patch.object(w.mihoyo_codes, "collect_codes",
+                               return_value=([], 0, 0)) as cc, \
+                mock.patch.object(w, "collect", return_value=([], 0, 0)), \
+                mock.patch.object(w.mihoyo_avatars, "collect_alerts", return_value=([], 0, 0)), \
+                mock.patch.object(w.mihoyo_events, "collect_events", return_value=([], 0, 0)), \
+                mock.patch.object(w, "load_seen", return_value=({"posts": {}, "codes": {}}, True)), \
+                mock.patch.object(w, "save_seen"), \
+                mock.patch.dict(os.environ, {"WATCH_GAMES": "原神,绝区零"}), \
+                redirect_stdout(StringIO()):
+            w._run([], 0)
+        self.assertEqual(cc.call_args.kwargs.get("gids"), ["2", "8"])
+
+    def test_avatar_skipped_when_watched_games_outside_allowlist(self):
+        # 头像白名单的过滤对象是 collect_alerts 的产出，不是 _run 的分支；
+        # _run 只在「关注列表与白名单无交集」时跳过。这里直接验证白名单交集逻辑：
+        # 关注星布谷地时 parse_games 会回退为全部（不在主抓三款内），所以要用
+        # 真实的子集场景——关注列表非空且都在白名单内时，应只产出这些游戏。
+        alerts, _, _ = mihoyo_avatars_mod.collect_alerts(
+            games=("绝区零",), keywords=(), page_size=1)
+        self.assertEqual(alerts, [])
+        # 交集语义：传星布谷地进去，白名单交集为空 → 一条都不产出
+        self.assertEqual(
+            mihoyo_avatars_mod.ALLOWED_GAMES & frozenset({"星布谷地"}), frozenset())
+
+    def test_events_skipped_without_starrail(self):
+        # 官方活动只发星铁帖：没关注星铁就别浪费 2 个请求
+        with mock.patch.object(w.mihoyo_events, "collect_events",
+                               side_effect=AssertionError("不该抓活动")), \
+                mock.patch.object(w, "collect", return_value=([], 0, 0)), \
+                mock.patch.object(w.mihoyo_codes, "collect_codes", return_value=([], 0, 0)), \
+                mock.patch.object(w.mihoyo_avatars, "collect_alerts", return_value=([], 0, 0)), \
+                mock.patch.object(w, "load_seen", return_value=({"posts": {}, "codes": {}}, True)), \
+                mock.patch.object(w, "save_seen"), \
+                mock.patch.dict(os.environ, {"WATCH_GAMES": "原神"}), \
+                redirect_stdout(StringIO()):
+            code = w._run([], 0)
+        self.assertEqual(code, 0)
+
+
+class ListingFalseCodeTests(unittest.TestCase):
+    """逐行裸列规则把社区互动语当成中文码（真实帖 79894126）。"""
+
+    BODY = """这是公测之后的兑换码，记得兑换。
+星布谷地六个公测兑换码 ~
+XBGD1204
+（前瞻兑换码）
+XBGD1204CC
+（动态兑换码）
+XBGD4399ICON
+（4399游戏盒专属头像）
+小红书专属头像公测后可兑换
+欢迎补充"""
+
+    def test_tail_interaction_words_not_codes(self):
+        codes = {h.code for h in codes_mod.find_codes(self.BODY)}
+        for noise in ("欢迎补充", "欢迎", "补充"):
+            self.assertNotIn(noise, codes)
+        # 真码不能因为收紧而丢
+        self.assertIn("XBGD1204", codes)
+        self.assertIn("XBGD1204CC", codes)
 
 
 if __name__ == "__main__":

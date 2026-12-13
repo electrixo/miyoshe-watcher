@@ -26,16 +26,19 @@ ALLOWED_GAMES = frozenset(("原神", "崩坏：星穹铁道", "绝区零"))
 
 
 def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
-                   fresh_hours=codes.FRESH_HOURS, risk=None):
+                   fresh_hours=codes.FRESH_HOURS, risk=None, games=None):
     """返回 (alerts, 失败请求数, 总请求数)。
 
     alerts 每项：{post_id, title, game, url, created_at, keyword}
+    games 可选：关注游戏名集合（WATCH_GAMES 的结果）。与 ALLOWED_GAMES 取交集，
+      未关注的游戏直接不产出——但搜索接口无法按游戏过滤，请求数不变。
     risk 可选：传入 list 则记录每个失败关键词的 retcode（与 mihoyo_codes 一致）。
     """
     now = time.time() if now is None else now
     cutoff = now - fresh_hours * 3600
     alerts, seen_pid = [], set()
     failures = total = 0
+    allow = ALLOWED_GAMES if games is None else (ALLOWED_GAMES & frozenset(games))
 
     for keyword in keywords:
         total += 1
@@ -75,7 +78,7 @@ def collect_alerts(now=None, keywords=KEYWORDS, page_size=codes.PAGE_SIZE,
             # 不做广告过滤：含「动态头像」的官方活动帖（哪怕标题带礼包/上新）也是有效提醒。
             # 只认三款游戏：先看搜索给的 game_id，再用标题/正文兜底识别
             game = codes.GAME_ID_MAP.get(post.get("game_id")) or codes.detect_game(title, body)
-            if game not in ALLOWED_GAMES:
+            if game not in allow:
                 continue
             seen_pid.add(post_id)
             path = codes.GAME_PATH.get(post.get("game_id"), "ys")

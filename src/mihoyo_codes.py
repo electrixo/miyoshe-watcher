@@ -132,7 +132,10 @@ CN_BLOCK = ("兑换码", "兑换", "礼包", "前瞻", "有效期", "截止", "�
             # 富文本帖里"…兑换码和活动信息/各位旅行者提前点个关注…"被误切
             "信息", "旅行者", "提前", "活动信息", "各位",
             # "兑换码有效期…也会同步整理发布"被误切成码
-            "也会", "同步", "整理", "发布", "再见", "下次")
+            "也会", "同步", "整理", "发布", "再见", "下次",
+            # 2026-12-14：汇总帖末尾的社区互动语。星布谷地 79894126 结尾是
+            # 「欢迎补充」，被逐行裸列规则当成 4 字中文码（真实正文见 §12.27）。
+            "欢迎", "补充", "留言", "评论", "下面", "底下")
 
 # 纯字母隐藏码（如 ifyouarereadingthis / creationnymph）：无任何形态规律，
 # 只能靠「隐藏/汇总/兑换码」强语境作闸门，再排除常见英文单词。
@@ -548,9 +551,14 @@ def find_codes(text):
 
 
 def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
-                  fresh_hours=FRESH_HOURS, exclude=None, risk=None):
+                  fresh_hours=FRESH_HOURS, exclude=None, risk=None, gids=None):
     """返回 (hits, 失败请求数, 总请求数)。单个关键词失败只降级。
 
+    gids 可选：关注的游戏 gid 列表。None = 不分游戏（旧行为，全站混合搜索）。
+      传了就按游戏逐个搜（gids 参数只接受单值，多值会被忽略——实测 gids=2,6
+      只返回 gid=2 的结果）。分游戏搜是有必要的：混合搜索每词只取 top10，
+      热门游戏会把冷门游戏整个挤掉——实测「兑换码」top10 里绝区零占 0 条，
+      改成 gids=8 后 79682381/79681345/79684200 这些前瞻帖才出现。
     risk 可选：传入 list 则记录每个失败关键词的 retcode（风控/异常统计用）。
     """
     now = time.time() if now is None else now
@@ -560,17 +568,27 @@ def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
     hits, failures, total = [], 0, 0
     seen_pid, by_code = set(), {}
 
-    for keyword in keywords or DEFAULT_KEYWORDS:
+    # 搜索单元 = (gid, 关键词)。gids=None 时退化成「不分游戏」的单一维度。
+    targets = [(None, kw) for kw in (keywords or DEFAULT_KEYWORDS)]
+    if gids:
+        targets = [(str(g), kw) for g in gids
+                   for kw in (keywords or DEFAULT_KEYWORDS)]
+
+    for gid, keyword in targets:
         total += 1
-        query = urllib.parse.urlencode({"keyword": keyword, "page_size": page_size})
+        params = {"keyword": keyword, "page_size": page_size}
+        if gid:
+            params["gids"] = gid
+        query = urllib.parse.urlencode(params)
+        src = f"搜索({keyword}@{GAME_ID_MAP.get(int(gid), gid)})" if gid else f"搜索({keyword})"
         try:
             data = http_json(SEARCH_API + "?" + query)
         except Exception as e:
             failures += 1
             if risk is not None:
-                risk.append({"source": f"搜索({keyword})", "retcode": None,
+                risk.append({"source": src, "retcode": None,
                              "msg": str(e)[:160]})
-            print(time.strftime("%H:%M:%S"), f"[WARN] 搜索 {keyword!r} 失败：{e}", flush=True)
+            print(time.strftime("%H:%M:%S"), f"[WARN] {src} 失败：{e}", flush=True)
             time.sleep(PAUSE_SECONDS)
             continue
 
@@ -586,10 +604,15 @@ def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
             time.sleep(PAUSE_SECONDS)
             continue
 
+        # 按游戏搜时，接口偶尔会串味（返回非该 gid 的帖）：以 post.game_id 为准再挡一次。
+        want_gid = int(gid) if gid else None
         for wrapper in (data.get("data") or {}).get("posts") or []:
             post = wrapper.get("post") or {}
             post_id = str(post.get("post_id") or "")
             if not post_id or post_id in seen_pid:
+                continue
+            post_gid = post.get("game_id")
+            if want_gid is not None and post_gid is not None and post_gid != want_gid:
                 continue
             created = int(post.get("created_at") or 0)
             if created and created < cutoff:
@@ -626,7 +649,8 @@ def collect_codes(now=None, keywords=None, page_size=PAGE_SIZE,
                 row = {
                     "code": hit.code, "region": hit.region, "score": hit.score,
                     "game": game, "title": title, "url": url,
-                    "source": f"米游社搜索({keyword})",
+                    "source": (f"米游社搜索({keyword}@{GAME_ID_MAP.get(int(gid), gid)})"
+                               if gid else f"米游社搜索({keyword})"),
                 }
                 by_code[hit.code] = row
                 hits.append(row)

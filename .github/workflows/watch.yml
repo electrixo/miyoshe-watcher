@@ -75,6 +75,7 @@ jobs:
           # 未设置时下面两个表达式都求值为空串，脚本按「默认开」处理，行为不变。
           WATCH_AVATARS: ${{ vars.WATCH_AVATARS }}
           WATCH_GAP_ALERT: ${{ vars.WATCH_GAP_ALERT }}
+          WATCH_GAMES: ${{ vars.WATCH_GAMES }}
         # pipefail：tee 不能吞掉脚本的退出码
         run: |
           set -o pipefail

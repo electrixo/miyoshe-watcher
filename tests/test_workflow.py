@@ -94,7 +94,7 @@ class WorkflowContractTests(unittest.TestCase):
         2026-12-13 踩过：文档写「Variables 里设 WATCH_GAP_ALERT=0 即可关闭」，
         但 yml 的 env 块只传了 TZ，用户设了根本不生效，且是静默失效。
         """
-        for name in ("WATCH_AVATARS", "WATCH_GAP_ALERT"):
+        for name in ("WATCH_AVATARS", "WATCH_GAP_ALERT", "WATCH_GAMES"):
             self.assertIn(
                 f"{name}: ${{{{ vars.{name} }}}}", self.watch,
                 f"{name} 没有从 vars 传到 step env，用户按文档设置也不会生效",
@@ -102,7 +102,7 @@ class WorkflowContractTests(unittest.TestCase):
 
     def test_secrets_and_vars_are_not_confused(self):
         # 功能开关是 Variables（非敏感），不该放进 secrets.*，否则用户会去错页面配置
-        for name in ("WATCH_AVATARS", "WATCH_GAP_ALERT"):
+        for name in ("WATCH_AVATARS", "WATCH_GAP_ALERT", "WATCH_GAMES"):
             self.assertNotIn(f"secrets.{name}", self.text)
 
     def test_schedule_is_logged_for_diagnosis(self):

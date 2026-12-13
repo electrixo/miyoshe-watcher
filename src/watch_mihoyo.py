@@ -53,7 +53,6 @@ GAMES = {
     "8": ("绝区零", "zzz"),
 }
 TYPES = {1: "公告", 2: "活动", 3: "资讯"}
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATE_PATH = os.path.join(ROOT, "state", "seen_news.json")
 PAGE_SIZE = 10
@@ -127,14 +126,18 @@ def fetch_list(gid, typ, page_size=PAGE_SIZE):
     return items
 
 
-def collect(page_size=PAGE_SIZE, risk=None, timings=None):
-    """拉全部游戏 × 全部类型；单体失败只降级，不影响其它。
+def collect(page_size=PAGE_SIZE, risk=None, timings=None, games=None):
+    """拉关注游戏的公告/活动/资讯；单体失败只降级，不影响其它。
 
+    games 可选：关注游戏名元组（parse_games 的结果）。None = 全部三款。
     risk 可选：传入 list 则记录每个失败源的 retcode（风控/异常统计用）。
     timings 可选：传入 list 则记录每个源的耗时（含冷启动，用于定位慢源）。
     """
     items, failures, total = {}, 0, 0
+    wanted = None if games is None else set(games)
     for gid in GAMES:
+        if wanted is not None and GAMES[gid][0] not in wanted:
+            continue          # 未关注的游戏连请求都不发
         for typ in TYPES:
             total += 1
             src = f"{GAMES[gid][0]}/{TYPES[typ]}"
@@ -196,6 +199,62 @@ def feature_enabled(name, env=None):
 def gap_alert_enabled(env=None):
     """派发告警开关：WATCH_GAP_ALERT=0/false/off/no 关闭，其余（含未设）开启。"""
     return feature_enabled(GAP_ALERT_ENV, env)
+
+
+# ---- 游戏开关（2026-12-14）--------------------------------------------
+# 有人只玩原神，有人只玩绝区零。WATCH_GAMES 竖向贯穿四路采集：
+#   资讯（哪些 gid 要拉）、兑换码（按 gids 分游戏搜）、动态头像（过滤）、活动（星铁才跑）。
+# 签到不联动（CHECKIN_ENABLED 独立）：签到按账号已绑角色走，与「关注什么」是两件事。
+GAMES_ENV = "WATCH_GAMES"
+# 配置写中文名，也接受常见别名/英文缩写，省得用户去查游戏全名怎么写。
+GAME_ALIASES = {
+    "原神": "原神", "ys": "原神", "genshin": "原神",
+    "崩坏：星穹铁道": "崩坏：星穹铁道", "崩坏:星穹铁道": "崩坏：星穹铁道",
+    "星穹铁道": "崩坏：星穹铁道", "星铁": "崩坏：星穹铁道", "崩铁": "崩坏：星穹铁道",
+    "sr": "崩坏：星穹铁道", "hsr": "崩坏：星穹铁道", "starrail": "崩坏：星穹铁道",
+    "绝区零": "绝区零", "zzz": "绝区零",
+}
+# 只覆盖主抓的三款（资讯接口实测可用 + 头像/活动有对应逻辑）；
+# 星布谷地只在兑换码搜索里出现，不能作为独立关注目标。
+WATCHABLE_GAMES = tuple(name for name, _ in GAMES.values())
+
+
+def parse_games(raw=None):
+    """解析 WATCH_GAMES → 关注游戏名元组（保持 GAMES 里的顺序，去重）。
+
+    未设或空白 → 全部三款（默认行为不变）。
+    认不出的条目忽略并告警；全部认不出 → 回退全部，避免一个笔误让监控彻底静默。
+    """
+    raw = os.environ.get(GAMES_ENV, "") if raw is None else raw
+    text = str(raw or "").strip()
+    if not text:
+        return WATCHABLE_GAMES
+    wanted, unknown = set(), []
+    for part in re.split(r"[,，、;；\s]+", text):
+        part = part.strip()
+        if not part:
+            continue
+        name = GAME_ALIASES.get(part.lower() if part.isascii() else part)
+        if name is None:
+            # 别名键里中文区分大小写无意义，英文键用小写；这里两种都试
+            name = GAME_ALIASES.get(part)
+        if name is None:
+            unknown.append(part)
+        else:
+            wanted.add(name)
+    if unknown:
+        log(f"[WARN] {GAMES_ENV} 里这些游戏认不出，已忽略：{'、'.join(unknown)}"
+            f"（可用：{'、'.join(WATCHABLE_GAMES)}）")
+    if not wanted:
+        log(f"[WARN] {GAMES_ENV}={text!r} 没解析出任何可用游戏，回退为全部三款")
+        return WATCHABLE_GAMES
+    return tuple(g for g in WATCHABLE_GAMES if g in wanted)
+
+
+def game_ids(games):
+    """关注游戏 → gid 列表（资讯采集 / 兑换码按 gids 搜都要用）。"""
+    keep = set(games)
+    return [gid for gid, (name, _) in GAMES.items() if name in keep]
 
 
 def check_dispatch_gap(seen, gap_min, today, now=None):
@@ -886,28 +945,44 @@ def _run(argv, t0):
 
     risk, timings = [], []
     avatars_on = feature_enabled(AVATARS_ENV)
+    games = parse_games()
+    gids = game_ids(games)
+    if len(games) < len(WATCHABLE_GAMES):
+        log(f"[开关] {GAMES_ENV} 只关注：{'、'.join(games)}"
+            f"（gid {'/'.join(gids)}），其余游戏不抓取")
     if codes_only:
         items, news_failures, news_total = [], 0, 0
     else:
-        items, news_failures, news_total = collect(page_size, risk, timings)
+        items, news_failures, news_total = collect(page_size, risk, timings, games=games)
     t_after_news = time.time()
-    code_hits, code_failures, code_total = mihoyo_codes.collect_codes(risk=risk)
+    # 兑换码：按关注游戏逐个搜（gids 只接受单值），顺带修好冷门游戏被挤掉的问题。
+    # gids 为空说明关注列表异常，退回旧的全站混合搜索，宁可多抓也不静默漏抓。
+    code_hits, code_failures, code_total = mihoyo_codes.collect_codes(
+        risk=risk, gids=gids or None)
     t_after_codes = time.time()
     # 动态头像提醒：单独一轮搜索，失败只降级，不影响主流程。
-    # 两个跳过条件：
+    # 三个跳过条件：
     #   1) WATCH_AVATARS=0 —— 功能开关（开源项目：有人不需要动态头像）；
     #   2) --codes-only    —— 这个 flag 的字面意思是「只搜兑换码」，此前却照样抓头像
-    #      （HANDOFF §12.18 记过这个不一致），一并修掉：严格只搜码。
-    if not avatars_on or codes_only:
+    #      （HANDOFF §12.18 记过这个不一致），一并修掉：严格只搜码；
+    #   3) 关注游戏里一个都在头像白名单外（比如只关注星布谷地）—— 搜了也全是噪声。
+    avatar_games = tuple(g for g in games if g in mihoyo_avatars.ALLOWED_GAMES)
+    if not avatars_on or codes_only or not avatar_games:
         avatar_alerts, avatar_failures, avatar_total = [], 0, 0
         if not avatars_on:
             log("[开关] WATCH_AVATARS 已关闭，跳过动态头像抓取")
+        elif not avatar_games and not codes_only:
+            log(f"[开关] 关注游戏（{'、'.join(games)}）都不在头像提醒范围，跳过头像抓取")
     else:
-        avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts(risk=risk)
+        avatar_alerts, avatar_failures, avatar_total = mihoyo_avatars.collect_alerts(
+            risk=risk, games=avatar_games)
     t_after_avatars = time.time()
-    # 官方活动（星铁 呜呜伯 uid=288909601）：并入资讯列表，作为日报「官方活动」小类
-    if codes_only:
+    # 官方活动（星铁 呜呜伯 uid=288909601）：并入资讯列表，作为日报「官方活动」小类。
+    # 该博主只发星铁活动，没关注星铁就没必要搜（省 2 个请求）。
+    if codes_only or "崩坏：星穹铁道" not in games:
         event_items, event_failures, event_total = [], 0, 0
+        if not codes_only:
+            log("[开关] 未关注崩坏：星穹铁道，跳过官方活动抓取")
     else:
         event_items, event_failures, event_total = mihoyo_events.collect_events(risk=risk)
     items.extend(event_items)
