@@ -315,10 +315,21 @@ def extract_cn_list(text):
 
     只认「兑换码：」引导后的同一行片段，再按分隔符切片、逐片过中文形态与停用词，
     兼顾「前瞻直播兑换码：永远不会抛弃你、…」这类无括号写法。
+
+    句中断言（2026-12-13）：排除「中文/英文/下方…兑换码」这类**描述性**组合，
+    以及紧跟「与/和/及/跟」的引导词——真引导词后面直接就是码，不会接连词。
+    真实误报：原神 80031893 正文「国服中文兑换码与国际服英文兑换码都已经整理
+    在下方，单行直接复…」被切成「单行直接复」当码（补取全文失败时才出现）。
     """
     hits, seen = [], set()
     for match in CN_LIST_RE.finditer(text or ""):
-        for token in re.split(r"[\s、，,;；/|]+", match.group(1)):
+        before = (text or "")[max(0, match.start() - 2):match.start()]
+        seg = match.group(1)
+        if any(w in before for w in ("中文", "英文", "以下", "下方", "上述")):
+            continue
+        if seg[:1] in ("与", "和", "及", "跟", "或"):
+            continue
+        for token in re.split(r"[\s、，,;；/|]+", seg):
             token = token.strip()
             if not CN_TOKEN_RE.match(token):
                 continue

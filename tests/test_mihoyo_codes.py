@@ -282,6 +282,17 @@ class ExtractTests(unittest.TestCase):
         got = {h.code for h in c.extract_cn_list(text)}
         self.assertEqual(got, {"永远不会抛弃你", "永远不会欺骗你", "星神阿哈祝福你"})
 
+    def test_cn_list_ignores_descriptive_compound(self):
+        # 2026-12-13：原神 80031893 正文「国服中文兑换码与国际服英文兑换码都已经
+        # 整理在下方，单行直接复…」曾被切成「单行直接复」当码（补取全文失败、
+        # 只有截断正文时才出现）。描述性组合 + 后接连词都要跳过。
+        for text in (
+            "国服中文兑换码与国际服英文兑换码都已经整理在下方，单行直接复",
+            "兑换码与国际服兑换码都不在下方了",
+            "以下兑换码仅供参考",
+        ):
+            self.assertEqual(c.extract_cn_list(text), [], text)
+
     def test_cn_list_ignores_instructional_text(self):
         # 引导词后是说明文字而非码时必须跳过，避免误报
         for text in ("兑换码：请在游戏内设置中兑换，注意有效期",
