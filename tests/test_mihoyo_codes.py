@@ -233,6 +233,22 @@ class ExtractTests(unittest.TestCase):
         text = "我们会在12月4日晚上实时更新7.3版本前瞻的兑换码和活动信息，各位旅行者提前点个关注不要错过\n旅行者们要及时兑换哦\n"
         self.assertEqual(c.extract_heading_codes(text), [])
 
+    def test_heading_codes_reject_banner_names(self):
+        # 2026-12-14 真实帖（米游社79994389）：标题「原神7.3前瞻兑换码」后紧跟的
+        # 卡池名「千星祈愿/祈愿上半/祈愿下半」被标题引导规则误当中文码写入 state
+        # 并推送。CN_BLOCK 补「祈愿」「卡池」后必须在标题引导路径就拦住。
+        text = ("原神7.3前瞻兑换码\n"
+                "千星祈愿\n祈愿上半\n祈愿下半\n")
+        got = {h.code for h in c.extract_heading_codes(text)}
+        self.assertNotIn("千星祈愿", got)
+        self.assertNotIn("祈愿上半", got)
+        self.assertNotIn("祈愿下半", got)
+        # 真码不能被误伤：卡池词只挡含这些词的 token，正常中文码照收
+        real = "原神7.3前瞻兑换码\n冰之女皇安娜丝塔夏\n她所眷爱的世界\n"
+        got2 = {h.code for h in c.extract_heading_codes(real)}
+        self.assertIn("冰之女皇安娜丝塔夏", got2)
+        self.assertIn("她所眷爱的世界", got2)
+
     def test_marked_header_words_are_ignored(self):
         self.assertEqual(c.extract_marked("国服兑换码： 前瞻兑换码 有效期"), [])
 
