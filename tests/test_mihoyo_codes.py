@@ -252,6 +252,44 @@ class ExtractTests(unittest.TestCase):
     def test_marked_header_words_are_ignored(self):
         self.assertEqual(c.extract_marked("国服兑换码： 前瞻兑换码 有效期"), [])
 
+    def test_marked_with_sequence_prefix(self):
+        # 2026-12-15 真实帖 79998279：「国服：第一组：她所眷爱的世界」写法。
+        # 修复前 MARKER_RE 切出的 token 带「第一组：」前缀，中文/英文形态规则
+        # 都不匹配，整帖 6 个码全漏。SEQ_PREFIX_RE 剥前缀后应 6 个全中，
+        # 且区域标注（国服/国际服）要跟着各段走。
+        text = ("【原神 7.3前瞻兑换码✨】\n"
+                "国服：\n"
+                "第一组：她所眷爱的世界\n"
+                "第二组：冰之女皇安娜丝塔夏\n"
+                "第三组：冬宫侍影达妮卡\n"
+                "国际服：\n"
+                "第一组：theworldsheloves\n"
+                "第二组：cryoarchonafs\n"
+                "第三组：theheadmaid\n")
+        got = {h.code: h.region for h in c.find_codes(text)}
+        for code in ("她所眷爱的世界", "冰之女皇安娜丝塔夏", "冬宫侍影达妮卡"):
+            self.assertEqual(got.get(code), "国服", f"{code} 漏抓或区域错")
+        for code in ("THEWORLDSHELOVES", "CRYOARCHONAFS", "THEHEADMAID"):
+            self.assertEqual(got.get(code), "国际服", f"{code} 漏抓或区域错")
+
+    def test_invite_code_is_not_a_redeem_code(self):
+        # 2026-12-14 误报：绝区零 80067109 是回归邀请互助帖，正文
+        # 「邀请码：CA8F6YS8BP」。标题含「福利」命中语境词，评分制把它当兑换码
+        # 推给用户并写进 state。邀请码不是兑换码，必须在 extract 阶段就拦住。
+        text = ("3.4版本回归邀请互助｜详细福利】\n"
+                "本人回归绳匠，诚心互助！\n"
+                "邀请码：CA8F6YS8BP\n"
+                "🎁免费必得奖励\n")
+        self.assertEqual(c.find_codes(text), [])
+
+    def test_real_codes_not_broken_by_invite_filter(self):
+        # 邀请码过滤只认「邀请码：」紧跟码，不能误伤真正的兑换码帖
+        text = ("国服兑换码：\n她所眷爱的世界\n冰之女皇安娜丝塔夏\n"
+                "国际服兑换码：\ntheworldsheloves\ncryoarchonafs\n")
+        got = {h.code for h in c.find_codes(text)}
+        self.assertEqual(got, {"她所眷爱的世界", "冰之女皇安娜丝塔夏",
+                               "THEWORLDSHELOVES", "CRYOARCHONAFS"})
+
     def test_bracketed_chinese_codes_with_sequence(self):
         # 「兑换码①：【...】」是省流/总结帖的常见写法，中文码形态无规律
         text = ("兑换码①：【永远不会抛弃你】 兑换码②：【永远不会欺骗你】 "

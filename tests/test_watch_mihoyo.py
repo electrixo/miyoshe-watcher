@@ -205,6 +205,16 @@ class WantedTests(unittest.TestCase):
         self.assertLess(body.index("### ✈️ 绝区零（1）✈️"), body.index("### 星布谷地（1）"))
         self.assertLess(body.index("### 星布谷地（1）"), body.index("### 未识别游戏（1）"))
 
+    def test_instant_message_has_its_own_heading(self):
+        # 2026-12-15 用户反馈：只含兑换码的即时消息顶着「米游社福利日报」抬头，
+        # 但里面一条资讯都没有，看着像资讯被漏推。正文 H1 必须跟随通道抬头。
+        codes = [{"code": "TESTCODE", "game": "原神", "region": "国服",
+                  "title": "t", "url": "u"}]
+        instant = w.render([], codes, "2026-12-14", [], title="米游社新兑换码")
+        digest = w.render([], [], "2026-12-14")
+        self.assertEqual(instant.splitlines()[0], "## 米游社新兑换码 2026-12-14")
+        self.assertEqual(digest.splitlines()[0], "## 米游社福利日报 2026-12-14")
+
     def test_render_does_not_truncate(self):
         # render 不再自己截取：传入 4 条就显示 4 条（防止与 pick_display 重复耦合）
         items = [{"post_id": f"p{n}", "title": f"标题{n}", "type": "公告",

@@ -53,13 +53,6 @@
    "score": 5,
    "url": "https://www.miyoushe.com/sr/article/80203144"
   },
-  "CA8F6YS8BP": {
-   "first_seen": "2026-12-14",
-   "game": "绝区零",
-   "region": "",
-   "score": 5,
-   "url": "https://www.miyoushe.com/zzz/article/80067109"
-  },
   "CRYOARCHONAFS": {
    "first_seen": "2026-12-05",
    "game": "原神",
@@ -459,13 +452,6 @@
    "score": 6,
    "url": "https://www.miyoushe.com/ys/article/79088559"
   },
-  "千星祈愿": {
-   "first_seen": "2026-12-14",
-   "game": "原神",
-   "region": "国服",
-   "score": 5,
-   "url": "https://www.miyoushe.com/ys/article/79994389"
-  },
   "坏灭肇始之时": {
    "first_seen": "2026-11-17",
    "game": "原神",
@@ -507,20 +493,6 @@
    "region": "国服",
    "score": 6,
    "url": "https://www.miyoushe.com/sr/article/79221287"
-  },
-  "祈愿上半": {
-   "first_seen": "2026-12-14",
-   "game": "原神",
-   "region": "国服",
-   "score": 5,
-   "url": "https://www.miyoushe.com/ys/article/79994389"
-  },
-  "祈愿下半": {
-   "first_seen": "2026-12-14",
-   "game": "原神",
-   "region": "国服",
-   "score": 5,
-   "url": "https://www.miyoushe.com/ys/article/79994389"
   }
  },
  "coverage": [
@@ -1582,30 +1554,6 @@
      "region": "",
      "title": "12.11前瞻总结",
      "url": "https://www.miyoushe.com/sr/article/80188872"
-    },
-    "CA8F6YS8BP": {
-     "game": "绝区零",
-     "region": "",
-     "title": "3.4版本回归邀请互助|详细福利]",
-     "url": "https://www.miyoushe.com/zzz/article/80067109"
-    },
-    "千星祈愿": {
-     "game": "原神",
-     "region": "国服",
-     "title": "原神7.3前瞻兑换码",
-     "url": "https://www.miyoushe.com/ys/article/79994389"
-    },
-    "祈愿上半": {
-     "game": "原神",
-     "region": "国服",
-     "title": "原神7.3前瞻兑换码",
-     "url": "https://www.miyoushe.com/ys/article/79994389"
-    },
-    "祈愿下半": {
-     "game": "原神",
-     "region": "国服",
-     "title": "原神7.3前瞻兑换码",
-     "url": "https://www.miyoushe.com/ys/article/79994389"
     }
    }
   }

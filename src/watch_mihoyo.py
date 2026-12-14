@@ -737,13 +737,17 @@ GAME_EMOJI = {
 }
 
 
-def render(push_items, code_hits, today, avatar_alerts=None):
+def render(push_items, code_hits, today, avatar_alerts=None,
+           title="米游社福利日报"):
     """渲染日报：游戏为大类，游戏内按 兑换码 → 动态头像 → 公告 → 活动 → 资讯 分小类。
 
     push_items 应已由 pick_display 截取，此处只负责排版、不截取。
     avatar_alerts 为本轮新动态头像（可选），并入日报作汇总兜底（推送方式 C）。
+
+    title（2026-12-15）：正文 H1。即时通道必须传「米游社新提醒」，否则只含
+    兑换码的消息也顶着「米游社福利日报」抬头，用户误以为资讯漏推（实测用户反馈）。
     """
-    lines = [f"## 米游社福利日报 {today}", ""]
+    lines = [f"## {title} {today}", ""]
 
     codes_by_game, items_by_game, avatars_by_game = {}, {}, {}
     for hit in code_hits:
@@ -1173,14 +1177,19 @@ def _run(argv, t0):
     # ---- 即时消息：码 + 头像合并成一条 ----
     instant_title = instant_body = None
     if push_instant:
-        instant_body = render([], new_hits, today, new_avatars)
         if new_hits and new_avatars:
-            instant_title = f"米游社新提醒 {today}（{len(new_hits)} 码 / {len(new_avatars)} 头像）"
+            instant_heading = "米游社新提醒"
+            instant_title = f"{instant_heading} {today}（{len(new_hits)} 码 / {len(new_avatars)} 头像）"
         elif new_avatars:
             # 只有头像：只发动态头像提醒一条，不再有「新提醒」的空壳消息
-            instant_title = f"米游社动态头像提醒 {today}（{len(new_avatars)}）"
+            instant_heading = "米游社动态头像提醒"
+            instant_title = f"{instant_heading} {today}（{len(new_avatars)}）"
         else:
-            instant_title = f"米游社新兑换码 {today}（{len(new_hits)}）"
+            instant_heading = "米游社新兑换码"
+            instant_title = f"{instant_heading} {today}（{len(new_hits)}）"
+        # 正文 H1 用短抬头，与推送标题同源，避免顶着「福利日报」却没有资讯
+        instant_body = render([], new_hits, today, new_avatars,
+                              title=instant_heading)
 
     # ---- 日报消息：资讯独立；晚报额外汇总当天已推的码头像（兜底）----
     digest_title = digest_body = None

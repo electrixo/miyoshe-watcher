@@ -115,6 +115,10 @@ MARKER_RE = re.compile(
 )
 CN_TOKEN_RE = re.compile(r"^[\u4e00-\u9fff]{4,12}$")
 ASCII_TOKEN_RE = re.compile(r"^[A-Za-z0-9]{3,32}$")
+# 「国服：第一组：她所眷爱的世界」这类序号前缀：MARKER_RE 按空白切片后，
+# 前缀会和真码粘成一个 token，两种形态规则都不匹配 → 整帖 6 个码全漏（79998279）。
+# 只在有冒号时才剥，避免把正文里「第一组」这种普通词误剥成空串。
+SEQ_PREFIX_RE = re.compile(r"^第[一二三四五六七八九十百\d]+[组个张条位部分]?\s*[:：]\s*")
 
 # 「兑换码①：【永远不会抛弃你】」这类图文汇总帖的写法：序号 + 书名号包裹码。
 # 码本身可以是中文短句或英文串，统一按国服/未标注处理（这类帖几乎都是国服码）。
@@ -209,6 +213,17 @@ def _has_context(text, pos, radius=90):
     return any(k in window for k in CONTEXT_KEYWORDS)
 
 
+# 「邀请码：CA8F6YS8BP」不是兑换码（回归邀请互助帖，2026-12-14 误报）。
+# 这类帖标题常带「福利」，命中 _has_context 而被评分制收进来。
+# 只拦「邀请码 + 冒号」紧跟码的强特征，不动语境词表，避免误伤正文里
+# 同时写了兑换码和邀请码的汇总帖。
+INVITE_LABEL_RE = re.compile(r"(?:邀请码|邀請碼|互助码|推薦碼|推荐码)\s*[:：]\s*$")
+
+
+def _is_invite_code(text, pos, radius=12):
+    return bool(INVITE_LABEL_RE.search(text[max(0, pos - radius):pos]))
+
+
 def _looks_like_code(token):
     if token in STOPWORDS:
         return False
@@ -247,6 +262,8 @@ def extract(text, min_length=8, max_length=32, min_score=4):
             continue
 
         pos = match.start()
+        if _is_invite_code(text, pos):
+            continue
         score, reasons = 1, ["形态符合"]
         if _has_context(text, pos):
             score += 2
@@ -281,6 +298,7 @@ def extract_marked(text):
         region = "国际服" if "国际" in marker else "国服"
         for token in re.split(r"[\s,，、;；/|]+", segment):
             token = token.strip().strip("()（）")   # 去掉「(中文也是兑换码)」这类括号说明
+            token = SEQ_PREFIX_RE.sub("", token)    # 剥「第一组：」序号前缀
             if not token:
                 continue
             if CN_TOKEN_RE.match(token):
