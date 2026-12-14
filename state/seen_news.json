@@ -11,6 +11,13 @@
    "score": 5,
    "url": "https://www.miyoushe.com/sr/article/80183620"
   },
+  "6TWK4PNELT4C": {
+   "first_seen": "2026-12-14",
+   "game": "崩坏：星穹铁道",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/sr/article/80188872"
+  },
   "6WTK4PNELT4C": {
    "first_seen": "2026-12-12",
    "game": "崩坏：星穹铁道",
@@ -45,6 +52,13 @@
    "region": "",
    "score": 5,
    "url": "https://www.miyoushe.com/sr/article/80203144"
+  },
+  "CA8F6YS8BP": {
+   "first_seen": "2026-12-14",
+   "game": "绝区零",
+   "region": "",
+   "score": 5,
+   "url": "https://www.miyoushe.com/zzz/article/80067109"
   },
   "CRYOARCHONAFS": {
    "first_seen": "2026-12-05",
@@ -445,6 +459,13 @@
    "score": 6,
    "url": "https://www.miyoushe.com/ys/article/79088559"
   },
+  "千星祈愿": {
+   "first_seen": "2026-12-14",
+   "game": "原神",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79994389"
+  },
   "坏灭肇始之时": {
    "first_seen": "2026-11-17",
    "game": "原神",
@@ -486,6 +507,20 @@
    "region": "国服",
    "score": 6,
    "url": "https://www.miyoushe.com/sr/article/79221287"
+  },
+  "祈愿上半": {
+   "first_seen": "2026-12-14",
+   "game": "原神",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79994389"
+  },
+  "祈愿下半": {
+   "first_seen": "2026-12-14",
+   "game": "原神",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/ys/article/79994389"
   }
  },
  "coverage": [
@@ -1208,6 +1243,54 @@
    "published": "2026-12-11 18:00",
    "pushed": "2026-12-12 18:23",
    "type": "资讯"
+  },
+  {
+   "game": "原神",
+   "minutes": 184,
+   "publish_hour": 12,
+   "published": "2026-12-14 12:00",
+   "pushed": "2026-12-14 15:04",
+   "type": "公告"
+  },
+  {
+   "game": "原神",
+   "minutes": 184,
+   "publish_hour": 12,
+   "published": "2026-12-14 12:00",
+   "pushed": "2026-12-14 15:04",
+   "type": "公告"
+  },
+  {
+   "game": "原神",
+   "minutes": 174,
+   "publish_hour": 12,
+   "published": "2026-12-14 12:10",
+   "pushed": "2026-12-14 15:04",
+   "type": "资讯"
+  },
+  {
+   "game": "原神",
+   "minutes": 184,
+   "publish_hour": 12,
+   "published": "2026-12-14 12:00",
+   "pushed": "2026-12-14 15:04",
+   "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 184,
+   "publish_hour": 12,
+   "published": "2026-12-14 12:00",
+   "pushed": "2026-12-14 15:04",
+   "type": "资讯"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 184,
+   "publish_hour": 12,
+   "published": "2026-12-14 12:00",
+   "pushed": "2026-12-14 15:04",
+   "type": "公告"
   }
  ],
  "posts": {
@@ -1482,77 +1565,47 @@
   "80198128": "2026-12-12",
   "80199586": "2026-12-12",
   "80200950": "2026-12-12",
-  "80202223": "2026-12-12"
+  "80202223": "2026-12-12",
+  "80247769": "2026-12-14",
+  "80247770": "2026-12-14",
+  "80247773": "2026-12-14",
+  "80247776": "2026-12-14",
+  "80247777": "2026-12-14",
+  "80248029": "2026-12-14"
  },
  "recap": {
-  "2026-12-12": {
+  "2026-12-14": {
    "avatars": {},
    "codes": {
-    "4A5DU8BBHXT3": {
+    "6TWK4PNELT4C": {
      "game": "崩坏：星穹铁道",
-     "region": "国际服",
-     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
-     "url": "https://www.miyoushe.com/sr/article/80183620"
+     "region": "",
+     "title": "12.11前瞻总结",
+     "url": "https://www.miyoushe.com/sr/article/80188872"
     },
-    "6WTK4PNELT4C": {
-     "game": "崩坏：星穹铁道",
+    "CA8F6YS8BP": {
+     "game": "绝区零",
+     "region": "",
+     "title": "3.4版本回归邀请互助|详细福利]",
+     "url": "https://www.miyoushe.com/zzz/article/80067109"
+    },
+    "千星祈愿": {
+     "game": "原神",
      "region": "国服",
-     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
-     "url": "https://www.miyoushe.com/sr/article/80183620"
+     "title": "原神7.3前瞻兑换码",
+     "url": "https://www.miyoushe.com/ys/article/79994389"
     },
-    "7EBJM6NXLB28": {
-     "game": "崩坏：星穹铁道",
+    "祈愿上半": {
+     "game": "原神",
      "region": "国服",
-     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
-     "url": "https://www.miyoushe.com/sr/article/80183620"
+     "title": "原神7.3前瞻兑换码",
+     "url": "https://www.miyoushe.com/ys/article/79994389"
     },
-    "7SLDDQTSZESF": {
-     "game": "崩坏：星穹铁道",
-     "region": "国际服",
-     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
-     "url": "https://www.miyoushe.com/sr/article/80183620"
-    },
-    "BBHXT": {
-     "game": "崩坏：星穹铁道",
-     "region": "",
-     "title": "【V4.8前瞻】4.8前瞻300星琼兑换码汇总（附国际服）",
-     "url": "https://www.miyoushe.com/sr/article/80203144"
-    },
-    "HT4DV8SBYFTB": {
-     "game": "崩坏：星穹铁道",
-     "region": "国际服",
-     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
-     "url": "https://www.miyoushe.com/sr/article/80183620"
-    },
-    "PNELT": {
-     "game": "崩坏：星穹铁道",
-     "region": "",
-     "title": "【V4.8前瞻】4.8前瞻300星琼兑换码汇总（附国际服）",
-     "url": "https://www.miyoushe.com/sr/article/80203144"
-    },
-    "SBYFTB": {
-     "game": "崩坏：星穹铁道",
-     "region": "",
-     "title": "【V4.8前瞻】4.8前瞻300星琼兑换码汇总（附国际服）",
-     "url": "https://www.miyoushe.com/sr/article/80203144"
-    },
-    "SLDDQTSZESF": {
-     "game": "崩坏：星穹铁道",
-     "region": "",
-     "title": "【V4.8前瞻】4.8前瞻300星琼兑换码汇总（附国际服）",
-     "url": "https://www.miyoushe.com/sr/article/80203144"
-    },
-    "UWTJ4N7W5SLG": {
-     "game": "崩坏：星穹铁道",
+    "祈愿下半": {
+     "game": "原神",
      "region": "国服",
-     "title": "【星穹铁道4.8兑换码】300星琼！12.14晚上12点过期",
-     "url": "https://www.miyoushe.com/sr/article/80183620"
-    },
-    "XBGDGOGO": {
-     "game": "星布谷地",
-     "region": "",
-     "title": "【公测攻略】星布谷地公测兑换码汇总",
-     "url": "https://www.miyoushe.com/ys/article/79908349"
+     "title": "原神7.3前瞻兑换码",
+     "url": "https://www.miyoushe.com/ys/article/79994389"
     }
    }
   }
@@ -1886,11 +1939,31 @@
    "sleep_secs": 0.0,
    "slot": "quiet",
    "work_secs": 49.7
+  },
+  {
+   "at": "2026-12-14 15:04",
+   "codes": 5,
+   "funnel": {
+    "avatar_got": 0,
+    "avatar_new": 0,
+    "code_got": 17,
+    "code_new": 5,
+    "news_fresh_min": 174,
+    "news_got": 91,
+    "news_new": 15
+   },
+   "gap_min": 863.8,
+   "posts": 6,
+   "pushed": 1,
+   "secs": 121.8,
+   "sleep_secs": 0.0,
+   "slot": "noon",
+   "work_secs": 121.8
   }
  ],
  "slots": {
   "evening": "2026-12-12",
   "morning": "2026-12-11",
-  "noon": "2026-12-10"
+  "noon": "2026-12-14"
  }
 }
