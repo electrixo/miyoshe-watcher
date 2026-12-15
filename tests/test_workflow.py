@@ -1,8 +1,9 @@
 """workflow 契约测试：锁住 watch.yml 的关键结构。
 
-2026-11-27 起改为「单条密打 cron + 分槽去重」：
-  - on.schedule 只有一条 `7,37 * * * *`（每 30 分钟一个点）；
-  - watch job 响应它；checkin job 每轮都跑（靠幂等，不再按 cron 过滤）；
+2026-12-15 起改为「白天密打 + 夜间低频」两条 cron + 分槽去重：
+  - 白天 `7,27,47 1-15 * * *`（北京 9-23 点，每 20 分钟一点，喂早/午/晚报）；
+  - 夜间 `7 16-23 * * *`（北京 0-8 点，每小时一点，只兜即时码/头像）；
+  - watch job 响应两条；checkin job 每轮都跑（靠幂等，不再按 cron 过滤）；
   - 推送时机的正确性由 src/watch_mihoyo.py 的槽位逻辑保证（见 test_watch_mihoyo.py）。
 
 零第三方依赖：不引入 PyYAML，全部用正则做结构断言。
@@ -16,10 +17,11 @@ WORKFLOW_PATH = (
     Path(__file__).resolve().parent.parent / ".github" / "workflows" / "watch.yml"
 )
 
-# 唯一一条 cron：每 30 分钟一个触发点。GitHub 会丢弃大部分点，实际兑现 4~5 次/天。
-# 传播到多条点后，由脚本按北京时间分槽（早/午/晚）去重推送。
-DENSE_CRON = "7,37 * * * *"
-EXPECTED_CRONS = {DENSE_CRON}
+# 两条 cron：白天密打喂日报槽 + 夜间低频兜即时码/头像。
+# GitHub 会丢弃大部分点，日均兑现约 2.5 次；由脚本按北京时间分槽去重推送。
+DAY_CRON = "7,27,47 1-15 * * *"
+NIGHT_CRON = "7 16-23 * * *"
+EXPECTED_CRONS = {DAY_CRON, NIGHT_CRON}
 
 TEST_MODULES = (
     "tests.test_watch_mihoyo",
@@ -53,19 +55,24 @@ class WorkflowContractTests(unittest.TestCase):
 
     # ---- on.schedule ----------------------------------------------------
 
-    def test_schedule_declares_exactly_one_dense_cron(self):
+    def test_schedule_declares_exactly_two_crons(self):
         crons = re.findall(r'^\s*-\s*cron:\s*"([^"]+)"', self.on, re.M)
-        self.assertEqual(crons, [DENSE_CRON],
-                         f"on.schedule 应只有一条密打 cron，实际 {crons}")
+        self.assertEqual(set(crons), EXPECTED_CRONS,
+                         f"on.schedule 应是白天+夜间两条 cron，实际 {crons}")
+        self.assertEqual(len(crons), 2, f"on.schedule 不应有重复 cron，实际 {crons}")
 
     def test_schedule_comparisons_have_no_typos(self):
         literals = re.findall(r"github\.event\.schedule\s*==\s*'([^']+)'", self.text)
         self.assertTrue(literals, "没有任何 github.event.schedule 比对，job 将永远不会被调度")
         unknown = sorted(set(literals) - EXPECTED_CRONS)
         self.assertEqual(unknown, [], f"这些 cron 比对串与 on.schedule 对不上：{unknown}")
+        # 两条 cron 都必须被 if 比对，否则对应时段的兑现会被 job 的 if 挡掉
+        missing = sorted(EXPECTED_CRONS - set(literals))
+        self.assertEqual(missing, [], f"这些 cron 没在 if 里比对，对应时段永远不会跑：{missing}")
 
-    def test_watch_job_responds_to_the_dense_cron(self):
-        self.assertIn(DENSE_CRON, self.watch, "密打 cron 没有触发 watch job")
+    def test_watch_job_responds_to_both_crons(self):
+        for cron in (DAY_CRON, NIGHT_CRON):
+            self.assertIn(cron, self.watch, f"cron {cron} 没有触发 watch job")
 
     # ---- job 分工 -------------------------------------------------------
 
