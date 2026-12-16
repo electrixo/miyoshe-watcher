@@ -224,6 +224,61 @@ class WantedTests(unittest.TestCase):
         self.assertIn("标题0", body)
         self.assertIn("#### 公告（4）", body)
 
+    def test_backlog_stats_cross_day_and_stale(self):
+        # 积压判据取「跨自然日 或 距今>=12h」的或。注入固定 now / today。
+        now = time.mktime(time.strptime("2026-12-16 09:00", "%Y-%m-%d %H:%M"))
+        today = "2026-12-16"
+        def mk(pid, published):
+            ts = time.mktime(time.strptime(published, "%Y-%m-%d %H:%M"))
+            return {"post_id": pid, "created_at": int(ts)}
+        items = [
+            mk("昨晚18点", "2026-12-15 18:00"),   # 跨日，15h
+            mk("昨天中午", "2026-12-15 12:30"),   # 跨日，20.5h
+            mk("今早7点", "2026-12-16 07:00"),    # 当天，2h，不积压
+            {"post_id": "无时间戳", "created_at": 0},   # 忽略
+        ]
+        count, oldest = w.backlog_stats(items, today, now=now)
+        self.assertEqual(count, 2)
+        self.assertGreater(oldest, 20)
+        self.assertLess(oldest, 21)
+
+    def test_backlog_stats_same_day_stale_hours(self):
+        # 同一天但已过 12h 阈值也算积压（如当天 00:30 发布、13:00 才推）
+        now = time.mktime(time.strptime("2026-12-16 13:00", "%Y-%m-%d %H:%M"))
+        today = "2026-12-16"
+        items = [
+            {"post_id": "凌晨", "created_at": int(time.mktime(
+                time.strptime("2026-12-16 00:30", "%Y-%m-%d %H:%M")))},
+            {"post_id": "上午", "created_at": int(time.mktime(
+                time.strptime("2026-12-16 11:00", "%Y-%m-%d %H:%M")))},
+        ]
+        count, oldest = w.backlog_stats(items, today, now=now)
+        self.assertEqual(count, 1)       # 12.5h 算积压，2h 不算
+        self.assertGreater(oldest, 12)
+
+    def test_backlog_stats_no_backlog(self):
+        now = time.mktime(time.strptime("2026-12-16 12:00", "%Y-%m-%d %H:%M"))
+        items = [{"post_id": "新鲜", "created_at": int(now - 3600)}]
+        self.assertEqual(w.backlog_stats(items, "2026-12-16", now=now), (0, 0.0))
+
+    def test_render_shows_backlog_banner_in_digest(self):
+        body = w.render([item("p1", created_at=1)], [], "2026-12-16",
+                        backlog=(5, 20.0))
+        lines = body.splitlines()
+        self.assertEqual(lines[0], "## 米游社福利日报 2026-12-16")
+        self.assertIn("积压补发", body)
+        self.assertIn("5 条昨晚或更早", body)
+        self.assertIn("20h", body)
+
+    def test_render_omits_backlog_banner_by_default(self):
+        body = w.render([item("p1", created_at=1)], [], "2026-12-16")
+        self.assertNotIn("积压补发", body)
+
+    def test_instant_message_never_shows_backlog(self):
+        # 即时通道不传 backlog，即便内容很旧也不该出现积压横幅
+        body = w.render([], [hit()], "2026-12-16", [], title="米游社新兑换码")
+        self.assertNotIn("积压补发", body)
+
 
 def router(url):
     query = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)

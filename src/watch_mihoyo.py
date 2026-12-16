@@ -706,6 +706,32 @@ def fill_missing_regions(seen, code_hits):
 PER_TYPE_LIMIT = 3
 TYPE_ORDER = ("公告", "活动", "资讯", "官方活动")
 
+# 积压判据之一：发布时间距今超过该小时数（即便没跨日）也视为积压。
+# 另一判据是「发布日期早于今天」（昨晚落到今早），两者取或。
+BACKLOG_STALE_HOURS = 12.0
+
+
+def backlog_stats(items, today, now=None, stale_hours=BACKLOG_STALE_HOURS):
+    """统计展示项里「昨晚/更早积压」的条数与最旧距今小时。
+
+    满足任一条件即算积压：
+      1. 发布日期早于 today（跨自然日，典型是昨晚发布落到今早）；
+      2. 发布时间距今 >= stale_hours（当天很早发布却拖到很晚才推）。
+    返回 (积压条数, 最旧距今小时)；无 created_at 或无有效时间戳的条目不计入。
+    """
+    now = time.time() if now is None else now
+    count, oldest = 0, 0.0
+    for item in items or []:
+        created = int(item.get("created_at") or 0)
+        if created <= 0:
+            continue
+        age_h = (now - created) / 3600.0
+        published_day = time.strftime("%Y-%m-%d", time.localtime(created))
+        if published_day < today or age_h >= stale_hours:
+            count += 1
+            oldest = max(oldest, age_h)
+    return count, oldest
+
 
 def pick_display(push_items, per_type=PER_TYPE_LIMIT):
     """按类型各取最新 per_type 条，返回 (展示列表, 展示的 post_id 集合)。
@@ -738,7 +764,7 @@ GAME_EMOJI = {
 
 
 def render(push_items, code_hits, today, avatar_alerts=None,
-           title="米游社福利日报"):
+           title="米游社福利日报", backlog=None):
     """渲染日报：游戏为大类，游戏内按 兑换码 → 动态头像 → 公告 → 活动 → 资讯 分小类。
 
     push_items 应已由 pick_display 截取，此处只负责排版、不截取。
@@ -746,8 +772,17 @@ def render(push_items, code_hits, today, avatar_alerts=None,
 
     title（2026-12-15）：正文 H1。即时通道必须传「米游社新提醒」，否则只含
     兑换码的消息也顶着「米游社福利日报」抬头，用户误以为资讯漏推（实测用户反馈）。
+
+    backlog（2026-12-16）：(积压条数, 最旧距今小时)，由 backlog_stats 算出。
+    仅在日报通道传入，H1 下插一行提示；默认 None 不插，即时消息不受影响。
     """
     lines = [f"## {title} {today}", ""]
+    if backlog and backlog[0]:
+        count, oldest_h = backlog
+        lines.append(
+            f"> ⏳ **积压补发**：本批含 {count} 条昨晚或更早的内容"
+            f"（最旧约 {oldest_h:.0f}h 前，GitHub 派发中断所致），已随本轮补发。")
+        lines.append("")
 
     codes_by_game, items_by_game, avatars_by_game = {}, {}, {}
     for hit in code_hits:
@@ -1211,7 +1246,12 @@ def _run(argv, t0):
                 if not any(v["post_id"] == a["post_id"] for v in recap_avatars):
                     recap_avatars.append(a)
         extra_codes, extra_avatars = (recap_codes, recap_avatars) if slot == "evening" else ([], [])
-        digest_body = render(shown, extra_codes, today, extra_avatars)
+        # 积压检测：统计本轮展示的资讯里「昨晚/更早」的条数，在正文标注。
+        # 只算展示的 shown（实际推出去的），不算留到下一槽的余量。
+        backlog = backlog_stats(shown, today)
+        if backlog[0]:
+            log(f"[积压] 本轮含 {backlog[0]} 条昨晚或更早内容，最旧约 {backlog[1]:.0f}h 前")
+        digest_body = render(shown, extra_codes, today, extra_avatars, backlog=backlog)
         digest_title = (f"米游社福利日报 {today}"
                         f"（{slot_label} · {len(shown)} 条资讯"
                         f"{f' / {len(extra_codes) + len(extra_avatars)} 条今日提醒' if extra_codes or extra_avatars else ''}）")
