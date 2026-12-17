@@ -421,6 +421,27 @@ def seconds_until_quiet_end(hour=None, minute=0, second=0):
     return QUIET_END * 3600 - (hour * 3600 + minute * 60 + second)
 
 
+def news_will_be_pushed(slot, slot_done, wait_secs=None, dry=False,
+                        first_run=False, force_seed=False):
+    """本轮抓到的资讯，最终会不会被推送？用于抓取前决定是否跳过资讯源。
+
+    资讯抓取是 9 个请求（3 游戏 × 3 类型），占每轮约 40%。有两种情况抓了也
+    不会推：
+      1. 本槽今天已推过（slot_done）——日报通道关闭，资讯留到下一槽；
+      2. 夜间静默且等不到 09:00（wait > MAX_QUIET_SLEEP）——不 sleep 也不推，
+         资讯留到早报。（能等到 09:00 的会原地等，醒来推，不能跳过。）
+
+    首轮 / --seed 要登记内容、--dry-run 要预览，这三种即使不推也必须抓。
+    码和头像不受此判断影响——它们走即时通道，抓到就推。
+    """
+    if dry or first_run or force_seed:
+        return True
+    if slot is None:
+        wait = seconds_until_quiet_end() if wait_secs is None else wait_secs
+        return 0 < wait <= MAX_QUIET_SLEEP   # 能等到 09:00 才值得抓
+    return not slot_done
+
+
 def save_seen(seen):
     text = json.dumps(seen, ensure_ascii=False, indent=1, sort_keys=True)
     try:
@@ -954,7 +975,7 @@ def finalize_run(seen, slot, t0, sleep_secs, gap_min, funnel,
                sleep_secs=sleep_secs, gap_min=gap_min, funnel=funnel)
     prune_seen(seen)
     save_seen(seen)
-    return 1 if (push_failed or failures >= total) else 0
+    return 1 if (push_failed or (total > 0 and failures >= total)) else 0
 
 
 def _run(argv, t0):
@@ -998,7 +1019,28 @@ def _run(argv, t0):
     if len(games) < len(WATCHABLE_GAMES):
         log(f"[开关] {GAMES_ENV} 只关注：{'、'.join(games)}"
             f"（gid {'/'.join(gids)}），其余游戏不抓取")
-    if codes_only:
+
+    # 资讯抓取预判（2026-12-18）：先读状态/槽位，若本轮资讯注定不推送就跳过
+    # 9 个资讯请求，只抓码和头像。码/头像走即时通道，不受此判断影响。
+    # 槽位判断原本在抓取之后，这里提前到抓取之前并复用（current_slot 只调一次，
+    # 保持与既有测试的 mock 时序一致）；wait 也只在这里算一次，醒来后另算。
+    seen, first_run = load_seen()
+    slots = seen.setdefault("slots", {})
+    slot, slot_label = current_slot()
+    quiet = slot is None
+    slot_done = (not quiet) and slots.get(slot) == today
+    wait_secs = seconds_until_quiet_end() if quiet else None
+    news_fetch = news_will_be_pushed(
+        slot, slot_done, wait_secs=wait_secs, dry=dry,
+        first_run=first_run, force_seed=force_seed)
+    if not codes_only and not news_fetch:
+        if slot is not None:
+            why = "本槽今天已推过"
+        else:
+            why = (f"夜间静默，距 09:00 还有 {wait_secs // 3600}h，"
+                   "超过等待上限")
+        log(f"[跳过] 资讯抓取（{why}，抓了也不会推，省 9 个请求）")
+    if codes_only or not news_fetch:
         items, news_failures, news_total = [], 0, 0
     else:
         items, news_failures, news_total = collect(page_size, risk, timings, games=games)
@@ -1078,7 +1120,7 @@ def _run(argv, t0):
         except Exception as e:
             log(f"[WARN] 评论区取码跳过：{type(e).__name__}: {e}")
 
-    seen, first_run = load_seen()
+    # seen/first_run、slot/slot_done/quiet 已在抓取前读入并复用，此处不再重复。
     # 上一轮运行时间 → 本轮 gap_min（判断 GitHub 派发稀疏/并发积压）
     prev_runs = seen.get("runs") or []
     gap_min = None
@@ -1100,10 +1142,6 @@ def _run(argv, t0):
     if risk:
         stamp = time.strftime("%Y-%m-%d %H:%M")
         seen.setdefault("risk", []).extend(dict(r, at=stamp) for r in risk)
-    slots = seen.setdefault("slots", {})
-    slot, slot_label = current_slot()
-    quiet = slot is None
-    slot_done = (not quiet) and slots.get(slot) == today
     if quiet:
         log("[槽] 夜间静默（09:00 前不推送），新内容留到早报")
     else:
@@ -1169,7 +1207,7 @@ def _run(argv, t0):
             prune_seen(seen)
             save_seen(seen)
         log("本轮无新增内容")
-        return 1 if (failures >= total or gap_failed) else 0
+        return 1 if ((total > 0 and failures >= total) or gap_failed) else 0
 
     # 夜间静默且本轮有资讯要推：能等到 09:00 就原地等，别把送达委托给下一次运行
     # （派发稀疏时下一次可能整天不来，见 HANDOFF §12.9）。
@@ -1207,7 +1245,7 @@ def _run(argv, t0):
         if not dry:
             prune_seen(seen)
             save_seen(seen)
-        return 1 if (failures >= total or gap_failed) else 0
+        return 1 if ((total > 0 and failures >= total) or gap_failed) else 0
 
     # ---- 即时消息：码 + 头像合并成一条 ----
     instant_title = instant_body = None

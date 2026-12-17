@@ -678,6 +678,39 @@ class MainTests(unittest.TestCase):
         self.assertIn("STARRAIL9A8B7C", self.pushed[0][1])
         self.assertIn("兑换码", self.pushed[0][0])
 
+    def test_slot_done_skips_news_fetch_but_still_searches_codes(self):
+        # 同槽已推过：资讯抓取会白费 9 个请求（留到下一槽），但码走即时通道
+        # 必须照抓。这条锁住「预判跳过资讯」不误伤码。
+        self.run_main([item("1001")])                     # seed
+        self.run_main([item("1001"), item("2001")])       # 午报推过，槽已占
+        self.out = StringIO()
+        with mock.patch.object(w, "collect",
+                               side_effect=AssertionError("资讯不应被抓取")), \
+                mock.patch.object(w.mihoyo_codes, "collect_codes",
+                                  return_value=([hit()], 0, 5)), \
+                redirect_stdout(self.out):
+            code = w.main([])
+        self.assertEqual(code, 0)
+        self.assertIn("STARRAIL9A8B7C", self.pushed[-1][1])
+        self.assertIn("[跳过] 资讯抓取（本槽今天已推过", self.out.getvalue())
+
+    def test_quiet_too_early_skips_news_fetch(self):
+        # 凌晨且等不到 09:00：资讯留到早报，抓取白费；码仍要抓
+        self.run_main([item("1001")])                     # seed
+        night = lambda hour=None: (None, "夜间静默")
+        with mock.patch.object(w, "current_slot", night), \
+                mock.patch.object(w, "seconds_until_quiet_end",
+                                  lambda *a, **k: 8 * 3600), \
+                mock.patch.object(w, "collect",
+                                  side_effect=AssertionError("资讯不应被抓取")), \
+                mock.patch.object(w.mihoyo_codes, "collect_codes",
+                                  return_value=([hit()], 0, 5)), \
+                redirect_stdout(self.out):
+            code = w.main([])
+        self.assertEqual(code, 0)
+        self.assertIn("STARRAIL9A8B7C", self.pushed[-1][1])
+        self.assertIn("超过等待上限", self.out.getvalue())
+
     def test_codes_only_silent_without_hits(self):
         self.run_main([item("1001")])
         self.out = StringIO()
@@ -1485,6 +1518,33 @@ class AvatarFollowsStarrailTests(unittest.TestCase):
         log = out.getvalue()
         self.assertIn("未关注崩坏：星穹铁道，跳过动态头像抓取", log)
         self.assertNotIn("WATCH_AVATARS 已关闭", log)
+
+
+class NewsFetchDecisionTests(unittest.TestCase):
+    """资讯抓取预判：资讯注定不推送时跳过 9 个请求，码/头像不受影响。"""
+
+    def test_skip_when_slot_already_pushed(self):
+        # 本槽今天已推：日报通道关闭，资讯留到下一槽，抓了也不会推
+        self.assertFalse(w.news_will_be_pushed("noon", True))
+
+    def test_fetch_when_slot_available(self):
+        self.assertTrue(w.news_will_be_pushed("noon", False))
+
+    def test_skip_when_quiet_too_early(self):
+        # 凌晨：距 09:00 8h > 5.5h 上限，不会等也不会推
+        self.assertFalse(w.news_will_be_pushed(
+            None, False, wait_secs=8 * 3600))
+
+    def test_fetch_when_quiet_can_wait(self):
+        # 03:30 后：能等到 09:00 醒来推，必须抓
+        self.assertTrue(w.news_will_be_pushed(
+            None, False, wait_secs=1 * 3600))
+
+    def test_always_fetch_for_first_seed_and_dry(self):
+        # 首轮要登记、--seed 要补登、dry-run 要预览，都不能跳过
+        for kwargs in ({"first_run": True}, {"force_seed": True}, {"dry": True}):
+            self.assertTrue(w.news_will_be_pushed(
+                "noon", True, **kwargs), kwargs)
 
 
 if __name__ == "__main__":
