@@ -2841,6 +2841,26 @@
    "sleep_secs": 0.0,
    "slot": "quiet",
    "work_secs": 157.6
+  },
+  {
+   "at": "2026-12-21 07:29",
+   "codes": 0,
+   "funnel": {
+    "avatar_got": 0,
+    "avatar_new": 0,
+    "code_got": 7,
+    "code_new": 0,
+    "news_fresh_min": 1168,
+    "news_got": 92,
+    "news_new": 0
+   },
+   "gap_min": 206.2,
+   "posts": 0,
+   "pushed": 0,
+   "secs": 65.4,
+   "sleep_secs": 0.0,
+   "slot": "quiet",
+   "work_secs": 65.4
   }
  ],
  "slots": {
