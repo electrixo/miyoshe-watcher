@@ -2080,6 +2080,12 @@
    "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=2&page_size=10&type=2 失败：URLError: <urlopen error timed out>",
    "retcode": null,
    "source": "原神/活动"
+  },
+  {
+   "at": "2026-12-23 05:28",
+   "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=2&page_size=10&type=1 失败：URLError: <urlopen error timed out>",
+   "retcode": null,
+   "source": "原神/公告"
   }
  ],
  "runs": [
@@ -3163,6 +3169,26 @@
    "sleep_secs": 0.0,
    "slot": "quiet",
    "work_secs": 76.6
+  },
+  {
+   "at": "2026-12-23 05:28",
+   "codes": 0,
+   "funnel": {
+    "avatar_got": 0,
+    "avatar_new": 0,
+    "code_got": 7,
+    "code_new": 0,
+    "news_fresh_min": 685,
+    "news_got": 82,
+    "news_new": 0
+   },
+   "gap_min": 31.7,
+   "posts": 0,
+   "pushed": 0,
+   "secs": 220.7,
+   "sleep_secs": 0.0,
+   "slot": "quiet",
+   "work_secs": 220.7
   }
  ],
  "slots": {
