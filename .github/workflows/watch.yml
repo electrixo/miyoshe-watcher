@@ -58,6 +58,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 根治「排队 run 检出旧 sha」：concurrency 排队期间 main 已被前一轮提交 state 推进，
+      # checkout@v4 默认检出的是触发时刻的 github.sha（旧 commit）。若直接基于它跑，
+      # 会拿过期 state 重复推送、且提交时非快进（2026-12-25 #125 实测）。
+      # 紧跟 checkout 同步到最新 main，同时让单测/抓取都跑最新代码。
+      - name: 同步远程 main
+        run: |
+          before=$(git rev-parse --short HEAD)
+          git fetch origin main
+          git reset --hard origin/main
+          after=$(git rev-parse --short HEAD)
+          echo "基线同步：checkout=$before → main=$after"
+          if [ "$before" != "$after" ]; then
+            echo "[WARN] 检出的是排队时的旧 commit，已同步到最新 main（避免重复推送 / 提交冲突）"
+          fi
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -71,8 +86,10 @@ jobs:
         run: sleep $((RANDOM % 180))
 
       # 排查用：确认这次运行由哪条 cron 触发（workflow_dispatch 时 schedule 为空）
+      # 同时打印 run_id / 触发 sha / 同步后 HEAD，便于定位「排队检出旧 commit」类问题
       - name: 记录触发来源
-        run: echo "触发 event=${{ github.event_name }} schedule=${{ github.event.schedule }} / 北京时间 $(TZ=Asia/Shanghai date '+%F %H:%M')" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "触发 event=${{ github.event_name }} schedule=${{ github.event.schedule }} run=${{ github.run_id }} / 北京时间 $(TZ=Asia/Shanghai date '+%F %H:%M') / 触发sha=${{ github.sha }} 同步后HEAD=$(git rev-parse --short HEAD)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: 抓取并推送
         env:
@@ -106,6 +123,9 @@ jobs:
             echo "状态无变化，跳过提交"
           else
             git commit -m "chore: 更新福利监测状态 [skip ci]"
+            # 兜底：同步之后、提交之前若有别的轮次推进了 main，先 rebase 再推，
+            # 避免偶发非快进把整轮判失败（推送本身已成功，不该因状态提交而飘红）
+            git pull --rebase origin main
             git push
           fi
 
@@ -138,6 +158,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # 与 watch job 同理：排队运行检出旧 sha，先同步到最新 main
+      - name: 同步远程 main
+        run: |
+          git fetch origin main
+          git reset --hard origin/main
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -167,6 +193,7 @@ jobs:
             echo "状态无变化，跳过提交"
           else
             git commit -m "chore: 更新签到状态 [skip ci]"
+            git pull --rebase origin main
             git push
           fi
 

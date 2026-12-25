@@ -163,6 +163,29 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertIn("TZ: Asia/Shanghai", self.text)
         self.assertIn("contents: write", self.text)
 
+    def test_checkout_syncs_latest_main(self):
+        # 根治「排队 run 检出旧 sha」：concurrency 排队期间 main 已被前一轮推进，
+        # checkout@v4 默认检出触发时的 github.sha，必须显式同步到最新 main，
+        # 否则会拿过期 state 重复推送、且提交时非快进（2026-12-25 #125 实测）。
+        for job in (self.watch, self.checkin):
+            with self.subTest(job=job):
+                self.assertIn("git fetch origin main", job)
+                self.assertIn("git reset --hard origin/main", job)
+
+    def test_state_push_rebases_before_push(self):
+        # 状态提交兜底：同步后仍有极窄窗口被别的轮次推进 main，
+        # push 前先 rebase，避免非快进把整轮判失败（推送本身已成功）。
+        for job in (self.watch, self.checkin):
+            with self.subTest(job=job):
+                self.assertIn("git pull --rebase origin main", job)
+                self.assertIn("git push", job)
+
+    def test_trigger_log_includes_sha_and_run_id(self):
+        # 诊断信息：打印触发 sha / run_id / 同步后 HEAD，便于定位排队检出旧 commit
+        self.assertIn("run=${{ github.run_id }}", self.watch)
+        self.assertIn("触发sha=${{ github.sha }}", self.watch)
+        self.assertIn("同步后HEAD=$(git rev-parse --short HEAD)", self.watch)
+
 
 if __name__ == "__main__":
     unittest.main()
