@@ -2880,6 +2880,12 @@
    "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=2&page_size=10&type=1 失败：URLError: <urlopen error timed out>",
    "retcode": null,
    "source": "原神/公告"
+  },
+  {
+   "at": "2026-12-27 03:03",
+   "msg": "GET https://bbs-api.miyoushe.com/post/wapi/searchPosts?keyword=%E5%85%91%E6%8D%A2%E7%A0%81&page_size=10&gids=2 失败：URLError: <urlopen error timed out>",
+   "retcode": null,
+   "source": "搜索(兑换码@原神)"
   }
  ],
  "runs": [
@@ -4323,6 +4329,26 @@
    "sleep_secs": 0.0,
    "slot": "evening",
    "work_secs": 152.2
+  },
+  {
+   "at": "2026-12-27 03:03",
+   "codes": 0,
+   "funnel": {
+    "avatar_got": 0,
+    "avatar_new": 0,
+    "code_got": 0,
+    "code_new": 0,
+    "news_fresh_min": 15272,
+    "news_got": 1,
+    "news_new": 0
+   },
+   "gap_min": 280.1,
+   "posts": 0,
+   "pushed": 0,
+   "secs": 214.9,
+   "sleep_secs": 0.0,
+   "slot": "quiet",
+   "work_secs": 214.9
   }
  ],
  "slots": {
