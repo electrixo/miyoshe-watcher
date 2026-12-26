@@ -2886,6 +2886,30 @@
    "msg": "GET https://bbs-api.miyoushe.com/post/wapi/searchPosts?keyword=%E5%85%91%E6%8D%A2%E7%A0%81&page_size=10&gids=2 失败：URLError: <urlopen error timed out>",
    "retcode": null,
    "source": "搜索(兑换码@原神)"
+  },
+  {
+   "at": "2026-12-27 04:10",
+   "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=2&page_size=10&type=1 失败：URLError: <urlopen error _ssl.c:994: The handshake ",
+   "retcode": null,
+   "source": "原神/公告"
+  },
+  {
+   "at": "2026-12-27 04:10",
+   "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=2&page_size=10&type=2 失败：TimeoutError: The read operation timed out",
+   "retcode": null,
+   "source": "原神/活动"
+  },
+  {
+   "at": "2026-12-27 04:10",
+   "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=2&page_size=10&type=3 失败：URLError: <urlopen error _ssl.c:994: The handshake ",
+   "retcode": null,
+   "source": "原神/资讯"
+  },
+  {
+   "at": "2026-12-27 04:10",
+   "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=6&page_size=10&type=1 失败：URLError: <urlopen error timed out>",
+   "retcode": null,
+   "source": "崩坏：星穹铁道/公告"
   }
  ],
  "runs": [
@@ -4349,6 +4373,26 @@
    "sleep_secs": 0.0,
    "slot": "quiet",
    "work_secs": 214.9
+  },
+  {
+   "at": "2026-12-27 04:10",
+   "codes": 0,
+   "funnel": {
+    "avatar_got": 0,
+    "avatar_new": 0,
+    "code_got": 41,
+    "code_new": 0,
+    "news_fresh_min": 910,
+    "news_got": 51,
+    "news_new": 0
+   },
+   "gap_min": 67.7,
+   "posts": 0,
+   "pushed": 0,
+   "secs": 284.3,
+   "sleep_secs": 0.0,
+   "slot": "quiet",
+   "work_secs": 284.3
   }
  ],
  "slots": {
