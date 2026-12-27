@@ -2254,6 +2254,22 @@
    "published": "2026-12-27 12:00",
    "pushed": "2026-12-27 15:04",
    "type": "资讯"
+  },
+  {
+   "game": "崩坏：星穹铁道",
+   "minutes": 417,
+   "publish_hour": 15,
+   "published": "2026-12-27 15:31",
+   "pushed": "2026-12-27 22:29",
+   "type": "资讯"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 269,
+   "publish_hour": 18,
+   "published": "2026-12-27 18:00",
+   "pushed": "2026-12-27 22:29",
+   "type": "资讯"
   }
  ],
  "posts": {
@@ -2622,7 +2638,9 @@
   "80540872": "2026-12-26",
   "80556097": "2026-12-27",
   "80556099": "2026-12-27",
-  "80556361": "2026-12-27"
+  "80556361": "2026-12-27",
+  "80559770": "2026-12-27",
+  "80562177": "2026-12-27"
  },
  "recap": {
   "2026-12-26": {
@@ -2937,6 +2955,12 @@
    "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=6&page_size=10&type=1 失败：URLError: <urlopen error timed out>",
    "retcode": null,
    "source": "崩坏：星穹铁道/公告"
+  },
+  {
+   "at": "2026-12-27 22:29",
+   "msg": "GET https://bbs-api-static.miyoushe.com/painter/wapi/getNewsList?client_type=4&gids=2&page_size=10&type=1 失败：URLError: <urlopen error timed out>",
+   "retcode": null,
+   "source": "原神/公告"
   }
  ],
  "runs": [
@@ -4460,10 +4484,30 @@
    "sleep_secs": 0.0,
    "slot": "noon",
    "work_secs": 141.8
+  },
+  {
+   "at": "2026-12-27 22:29",
+   "codes": 0,
+   "funnel": {
+    "avatar_got": 0,
+    "avatar_new": 0,
+    "code_got": 41,
+    "code_new": 0,
+    "news_fresh_min": 269,
+    "news_got": 81,
+    "news_new": 2
+   },
+   "gap_min": 445.7,
+   "posts": 2,
+   "pushed": 1,
+   "secs": 343.4,
+   "sleep_secs": 0.0,
+   "slot": "evening",
+   "work_secs": 343.4
   }
  ],
  "slots": {
-  "evening": "2026-12-26",
+  "evening": "2026-12-27",
   "morning": "2026-12-26",
   "noon": "2026-12-27"
  }
