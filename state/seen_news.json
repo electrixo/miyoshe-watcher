@@ -787,6 +787,20 @@
    "region": "国服",
    "score": 6,
    "url": "https://www.miyoushe.com/sr/article/79221287"
+  },
+  "调频上半": {
+   "first_seen": "2026-12-31",
+   "game": "绝区零",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/zzz/article/80616168"
+  },
+  "调频下半": {
+   "first_seen": "2026-12-31",
+   "game": "绝区零",
+   "region": "国服",
+   "score": 5,
+   "url": "https://www.miyoushe.com/zzz/article/80616168"
   }
  },
  "coverage": [
@@ -2421,6 +2435,38 @@
    "published": "2026-12-30 12:00",
    "pushed": "2026-12-30 15:51",
    "type": "公告"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 810,
+   "publish_hour": 19,
+   "published": "2026-12-30 19:30",
+   "pushed": "2026-12-31 09:00",
+   "type": "活动"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 705,
+   "publish_hour": 21,
+   "published": "2026-12-30 21:15",
+   "pushed": "2026-12-31 09:00",
+   "type": "资讯"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 745,
+   "publish_hour": 20,
+   "published": "2026-12-30 20:35",
+   "pushed": "2026-12-31 09:00",
+   "type": "资讯"
+  },
+  {
+   "game": "绝区零",
+   "minutes": 750,
+   "publish_hour": 20,
+   "published": "2026-12-30 20:30",
+   "pushed": "2026-12-31 09:00",
+   "type": "资讯"
   }
  ],
  "posts": {
@@ -2809,7 +2855,11 @@
   "80610258": "2026-12-30",
   "80610366": "2026-12-30",
   "80610423": "2026-12-30",
-  "80610620": "2026-12-30"
+  "80610620": "2026-12-30",
+  "80615587": "2026-12-31",
+  "80616500": "2026-12-31",
+  "80616625": "2026-12-31",
+  "80617409": "2026-12-31"
  },
  "recap": {
   "2026-12-31": {
@@ -2820,6 +2870,18 @@
      "region": "国服",
      "title": "【绝区零】3.5前瞻直播 兑换码 & 前瞻简报  国服/国际",
      "url": "https://www.miyoushe.com/zzz/article/80616668"
+    },
+    "调频上半": {
+     "game": "绝区零",
+     "region": "国服",
+     "title": "绝区零3.5前瞻兑换码",
+     "url": "https://www.miyoushe.com/zzz/article/80616168"
+    },
+    "调频下半": {
+     "game": "绝区零",
+     "region": "国服",
+     "title": "绝区零3.5前瞻兑换码",
+     "url": "https://www.miyoushe.com/zzz/article/80616168"
     }
    }
   }
@@ -4679,11 +4741,31 @@
    "sleep_secs": 0.0,
    "slot": "quiet",
    "work_secs": 70.1
+  },
+  {
+   "at": "2026-12-31 09:00",
+   "codes": 2,
+   "funnel": {
+    "avatar_got": 0,
+    "avatar_new": 0,
+    "code_got": 44,
+    "code_new": 2,
+    "news_fresh_min": 527,
+    "news_got": 90,
+    "news_new": 8
+   },
+   "gap_min": 349.8,
+   "posts": 4,
+   "pushed": 1,
+   "secs": 10816.2,
+   "sleep_secs": 10665.0,
+   "slot": "morning",
+   "work_secs": 151.2
   }
  ],
  "slots": {
   "evening": "2026-12-27",
-  "morning": "2026-12-30",
+  "morning": "2026-12-31",
   "noon": "2026-12-30"
  }
 }
