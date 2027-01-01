@@ -4940,6 +4940,26 @@
    "sleep_secs": 11248.0,
    "slot": "morning",
    "work_secs": 75.4
+  },
+  {
+   "at": "2027-01-01 10:41",
+   "codes": 0,
+   "funnel": {
+    "avatar_got": 0,
+    "avatar_new": 0,
+    "code_got": 44,
+    "code_new": 0,
+    "news_fresh_min": -1,
+    "news_got": 0,
+    "news_new": 0
+   },
+   "gap_min": 101.2,
+   "posts": 0,
+   "pushed": 0,
+   "secs": 60.8,
+   "sleep_secs": 0.0,
+   "slot": "morning",
+   "work_secs": 60.8
   }
  ],
  "slots": {
